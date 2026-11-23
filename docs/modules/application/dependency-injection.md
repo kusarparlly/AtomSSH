@@ -29,4 +29,4 @@ IServiceCollection AddAtomSSHApplication(this IServiceCollection services)
 - 注册 Network planner、Session runtime、Transfer scheduler 的具体实现。
 - 注册 ViewModel 或 View。
 
-Application 服务默认可以按无状态长期服务注册，但不能持有运行时资源。
+无状态用例可注册为长期服务。连接尝试的归属、正在进行的默认打开请求及已启用主机的采集调度需要由 Application 在相应作用域协调。SSH 连接、通道和监听器由 Session 持有。

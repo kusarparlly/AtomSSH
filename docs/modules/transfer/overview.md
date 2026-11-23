@@ -48,11 +48,11 @@ src/AtomSSH.Transfer/
 ## 4. 设计约束
 
 - Transfer 只依赖 Core。
-- Transfer 执行任务时通过 Core 端口创建运行时 SFTP 能力。
-- Transfer 不调用 `IConnectionRoutePlanner`，不读取 network inventory。连接路径必须由 Application 在提交、重试或恢复任务前规划好，并作为运行时执行计划传入 Transfer。
-- 远端到远端任务必须保存源 profile、目标 profile、源路径、目标路径和传递模式。
-- 本机中转模式不得把完整文件不必要地落盘；如需临时文件，必须有清理和失败恢复规则。
+- Transfer 通过 Core 定义、Session 实现的可取消 SFTP I/O 端口执行任务，连接、通道与认证资源由 Session 管理。
+- 路径由 Application 在提交或受理手动重试前规划，并随执行计划传入 Transfer。应用重启时先读回任务状态并核实交付情况。
+- 远端到远端任务必须保存源档案 ID、目标档案 ID、源路径、目标路径和传递模式。
+- 本机中转使用有界内存缓冲区流式读写单个源文件。为安全提交可在目标目录使用临时文件，失败或取消时清理。
 - `RemoteCommand`、`scp` 和 `rsync` 编排只允许作为模型预留，不得在第一版 Transfer Runtime 中实现执行路径。
 - Transfer 只能消费已经规划好的 `ConnectionRoute` 描述，不能依赖 `AtomSSH.Network` 项目，不能把路径规划作为 worker 的隐式副作用。
 - UI 只能通过 Application 查询传输快照。
-- 运行中任务关闭时必须落为 `Interrupted` 或等价状态。
+- 退出时按实际交付收尾。确认未交付的未完成任务记为 `Interrupted`，提交结果未知时核实目标，已经交付而历史未保存时修复记录。

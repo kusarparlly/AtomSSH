@@ -25,10 +25,10 @@
 
 普通配置可以保存：
 
-- profile 非敏感字段。
+- 主机档案的非敏感字段，包括指向钥匙串的 `CredentialRef`。
 - UI 设置。
 - terminal profile。
-- port forward profile。
+- 按独立规则 ID 保存的转发配置，位于本机数据目录的 `port-forward-profiles.json`。
 - known hosts 指纹。
 
 普通配置禁止保存：

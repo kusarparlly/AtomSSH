@@ -12,6 +12,8 @@
 
 `AtomSSH.Core` 是 AtomSSH 的产品内核。它定义 SSH 管理领域的统一语言、核心模型、值对象、跨模块稳定端口、错误模型和纯领域规则。
 
+逐项确认的业务分工与验收条件见 [Core 工程代码职责清单](responsibilities.md)。
+
 Core 不是公共工具库。不能把 UI 绑定对象、协议库 DTO、文件系统工具或日志实现塞进 Core。
 
 ## 2. 边界规则
@@ -147,7 +149,7 @@ SFTP 与传输：
 - `CredentialRef` 只能表达引用，不能保存 secret material。
 - `SshProfile` 保存连接配置，不保存运行中 SSH client。
 - `SftpTransferTask` 保存任务描述，不保存 SFTP client 或完整 profile 快照。
-- `RemoteCopyTask` 保存源/目标 profile 和路径，不保存两个 SFTP client。
+- `RemoteCopyTask` 保存源、目标档案 ID 和文件路径。两端的实际连接与流由 Session 管理。
 - `ConnectionRoute` 是连接路径描述，不是活动连接。
 - Core 错误模型不持有原始 exception。
 - 跨模块稳定端口的方法签名只能使用 Core 类型和 .NET BCL 类型。

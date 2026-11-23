@@ -1,12 +1,12 @@
 # AtomSSH 文档总览
 
-> 文档状态：阶段性冻结
+> **业务与工程职责基线已冻结。** 2026-06-16 完成阶段性冻结，2026-11-23 锁定本轮唯一事实来源。
 >
-> 冻结时间：2026-06-16
+> [产品功能能力清单](product/features.md)和[七模块工程职责清单](modules/overview.md#6-七模块工程职责清单)共同构成唯一事实来源。冻结保留各条目已有的评审状态和版本范围。
 >
-> 冻结范围：当前文档定义的产品定位、文档结构、阅读顺序和实现前置规则
+> `docs/` 中仅 City 主矩阵和七份模块专项矩阵开放编辑。其余文档及设计资产全部冻结，包括本总纲、架构与模块设计、需求缺口、路线图、验收记录、HTML 设计稿、配图和图标。[八份开放编辑的矩阵文件](implementation/city-migration-matrix.md#模块审计)
 >
-> 变更规则：实现阶段不得绕过本文档定义的架构阅读顺序；如需调整文档体系，必须同步更新本文件。
+> 技术审计如发现方案需要变更冻结条目，在所属模块的专项矩阵中记录所涉条目、冲突与影响。只有项目负责人明确解冻相应条目后，才可修订该条目。
 
 AtomSSH 是一款基于 Avalonia 和 AtomUI 的 SSH 终端管理应用。本文档目录用于在正式编码前冻结软件架构、模块边界、依赖方向、生命周期和第一版 UI 结构。
 
@@ -23,16 +23,16 @@ AtomSSH 的产品主线是 SSH 管理工具。它必须优先具备成熟 SSH �
 
 ```text
 docs/
-  context.md
   overview.md
   product/
     features.md
+
   architecture/
     overview.md
     lifecycle.md
     technology-selection.md
   modules/
-    overview.md
+    overview.md               # 七模块职责清单索引
     core/
     application/
     network/
@@ -40,38 +40,28 @@ docs/
     transfer/
     infrastructure/
     presentation/
-  ui/
-    home.md
-    menu.md
-    session-dialog.md
-    session-management.md
-    terminal-workspace.md
-    sftp-browser.md
-    port-forwarding.md
-    network-inventory.md
-    remote-copy.md
-    command-snippets.md
-    settings.md
-    security.md
-    import-export.md
-    transfer-queue.md
-    transfer-history.md
+  design/
+    atomssh/
+      icon/
   implementation/
     roadmap.md
+    requirement-gaps.md
 ```
 
 ## 2. 推荐阅读顺序
 
-实现任何代码前，按以下顺序读取文档：
+业务设计有两项基准。[产品功能能力清单](product/features.md)确定用户行为、业务结果和版本范围，[七模块职责清单](modules/overview.md#6-七模块工程职责清单)确定模型、资源、状态及验收分别由谁负责。逐项阅读时保留“已确认”“建议，待整体评审”“首版待定”和“延后”的原有状态。
 
-1. `docs/implementation/roadmap.md`
-2. `docs/product/features.md`
+1. [产品功能能力清单](product/features.md)
+2. [七模块工程职责清单](modules/overview.md#6-七模块工程职责清单)
 3. `docs/architecture/overview.md`
 4. `docs/architecture/lifecycle.md`
 5. `docs/architecture/technology-selection.md`
-6. `docs/modules/overview.md`
+6. `docs/implementation/roadmap.md`
 7. 目标模块下的具体设计文档
-8. 如果涉及桌面界面，再读取 `docs/ui/` 下对应 UI 文档
+8. 如果涉及桌面界面，再查看 [AtomSSH 界面设计稿](design/atomssh/)。应用图标位于 [icon 目录](design/atomssh/icon/)。
+
+[需求实现缺口](implementation/requirement-gaps.md)记录代码与两项基准的差距。界面图与 HTML 附注用于定位交互，图中的按钮、示例和尺寸须结合对应产品章节理解。路线图、City 矩阵与验收记录分别说明施工顺序、框架适配和当时实际验证的结果。
 
 ## 3. 第一版产品边界
 
@@ -84,18 +74,21 @@ docs/
 - SFTP 远程浏览、上传、下载、删除、刷新。
 - 本地端口转发、远程端口转发、动态 SOCKS 转发的配置模型和基础运行实例。
 - 跳板机 / ProxyJump 建模，支持通过堡垒机或内网入口连接目标机器。
-- 云 VPC 内两台远程机器之间通过点选完成文件传递的用例建模。
+- 选择源文件和目标主机，查看一项 LocalRelay 复制任务的进度、交付结果和错误。
 - 凭据加密存储、日志脱敏、错误详情脱敏。
+- 为显式启用的 Linux 主机后台采集指标，展示实时面板、近期趋势以及本次运行的告警与恢复事件。
 
 第一版明确延后：
 
-- RDP、VNC、Telnet、Serial 等非 SSH 协议。
-- 内置 X server 和完整 X11 桌面体验。
+- 完整的第三方 SSH 工具迁移适配和加密凭据换机迁移。
+- SFTP 目录递归传输、远程文件预览、搜索和压缩。
 - 完整脚本引擎、宏录制回放、多会话广播命令。
-- 云同步账号库、团队策略下发、插件市场。
-- 把网络清单做成独立云网络管理平台。
-- 偏离 SSH/SFTP 场景，做成通用文件分发平台。
-- 高级终端仿真兼容矩阵和企业合规策略。
+- 批量编辑主机档案、云同步和团队共享。
+- 复杂策略路由和自动拓扑发现。
+- 远端命令复制、rsync 增量同步和自动选择传递路径。
+- 高级终端仿真兼容矩阵和会话录像。
+
+产品非目标包括云管平台、VPN 客户端、堡垒机审计、第三方云网络控制面管理、企业集中策略与团队资产平台，以及 RDP、VNC、Telnet、Serial 等多协议远程工具。[产品定位](product/features.md#1-产品定位)
 
 ## 4. 实现前置规则
 
@@ -105,4 +98,4 @@ docs/
 - 先打通 fake session / fake SFTP 链路，再连接真实 SSH。
 - ViewModel 只能调用 Application 用例，不能直接使用 Network planner、Session Runtime、Transfer Runtime、Core 底层端口、SSH client、SFTP client、文件存储或凭据存储。
 - Core 不能依赖 Avalonia、AtomUI、SSH.NET、Terminal 控件、日志库、文件系统或配置实现。
-- 凭据、私钥内容、passphrase、连接密码不得进入普通配置、日志、错误详情或测试输出。
+- 档案与普通配置包可以携带凭据引用。密码、私钥正文及口令受到加密保护，普通配置、日志、错误详情和测试输出只使用所需的非敏感信息。

@@ -92,7 +92,7 @@ Phase 12 完成时，除 `AtomSSH.Desktop` 外，所有非 UI 模块必须满足
 - Host key 首次信任请求和 host key 变更拦截。
 - Direct route 连接。
 - JumpHost route 连接。
-- ProxyJumpChain 至少返回清晰的未实现结构化错误，不能静默当作 Direct。
+- 本阶段要求能识别 ProxyJumpChain，遇到尚未实现的路径须报告具体错误。产品验收还要求按所选多跳路径完成真实建连，并保留各节点的验证结果。
 - 真实 PTY / terminal channel 输入、输出和 resize。
 - 真实 SFTP list / delete / upload / download / open stream。
 - Local / Remote / Dynamic SOCKS port forwarding 启停和释放。
@@ -127,7 +127,7 @@ Phase 12 完成时，除 `AtomSSH.Desktop` 外，所有非 UI 模块必须满足
 
 - 引用 SSH.NET。
 - 自行读取 network inventory。
-- 把完整文件无必要地加载进内存；大文件后续要走流式复制。
+- 将整个源文件装入内存或落在本机中转盘。LocalRelay 从首版起使用有界缓冲区流式复制，只在目标端按安全提交规则使用临时文件。
 - 在第一版实现 rsync、scp 或 RemoteCommand 执行路径。
 
 ### 3.4 Network
@@ -140,10 +140,10 @@ Phase 12 完成时，除 `AtomSSH.Desktop` 外，所有非 UI 模块必须满足
 
 - Direct route 规划。
 - JumpHost route 规划。
-- ProxyJumpChain 模型校验和结构化未实现错误，或完成基础链路规划。
+- 本阶段检查 ProxyJumpChain 的结构校验及不支持时的错误。产品要求 Network 展开多跳、检查缺失或循环并返回候选，Session 沿选定路径执行真实连接。
 - 基于 `SshProfile.JumpHostProfileId` 和 network inventory 的路径选择。
-- 网络诊断至少真实检查目标 host/port TCP 可达性。
-- 诊断失败返回结构化、可展示、可重试错误。
+- Network 实测本机到入口端点的 TCP 可达性。直连路径的入口为目标，经跳板时报告实际测过的路段，后续节点由 Session 的实际协议执行验证。
+- 诊断失败说明实际节点、阶段和可处理的原因，分别提示重试、补充凭据、处理信任或修正路径。用户取消时保留原可达性结果。
 
 禁止：
 
@@ -182,11 +182,11 @@ Phase 12 完成时，除 `AtomSSH.Desktop` 外，所有非 UI 模块必须满足
 必须完成：
 
 - profile 保存、查询、删除基础校验。
-- 打开终端前完成 route planning。
-- SFTP 浏览前完成 route planning。
+- 从档案默认打开终端先匹配已有标签或正在进行的尝试，需要新连接时才规划路径。
+- 默认打开 SFTP 先匹配已有文件浏览标签，需要新连接时才规划路径。
 - Transfer 提交前生成完整 `TransferExecutionPlan`。
 - RemoteCopy 提交前生成 source/target routes。
-- PortForward 启动前完成 route planning。
+- 随会话转发使用选中连接的实际路径。常驻转发建立专用连接前完成路径规划。
 - Network inventory 保存、查询、诊断用例。
 - Command snippet 发送必须通过 terminal channel 边界。
 - 所有返回给 UI 的错误必须脱敏。
@@ -244,9 +244,9 @@ Phase 12 不实现 Desktop UI。
 
 Phase 12 的交付目标是让 Desktop 后续接入时面对的 Application 服务和底层端口已经足够真实，不需要 UI 层再补协议、存储、传输或诊断逻辑。
 
-Desktop 仍然只负责：
+Desktop 在业务用例边界承担以下工作。
 
-- 展示状态。
+- 持有窗口、页面、工作区、标签与输入焦点，跨页保留工作位置并展示所属操作的实际结果。
 - 收集用户输入。
 - 调用 Application 用例。
 - 呈现错误和确认弹窗。

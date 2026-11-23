@@ -16,7 +16,7 @@
 - 标准输出读取。
 - 窗口尺寸变化。
 - 退出状态。
-- 连接状态。
+- 与该终端关联的 SSH 连接标识。
 
 终端通道不能暴露具体 SSH 协议库 channel 类型。
 
@@ -24,20 +24,20 @@
 
 Desktop 可以使用终端控件渲染字节流或字符流，但终端控件对象不能进入 Session 或 Core。
 
-ViewModel 只持有：
+ViewModel 按工作位置持有以下数据。
 
-- 会话实例 ID。
-- 连接状态快照。
+- 建连中的尝试 ID、成功后的连接实例 ID，以及对应终端通道的 ID。
+- 连接与终端通道各自的状态快照，输入、输出和尺寸变化均按目标通道关联。
 - 当前标题。
 - 错误展示状态。
 
 ## 3. 状态快照
 
-终端状态至少包含：
+连接尝试和 SSH 连接报告握手、认证、取消、断开等阶段。终端通道另行报告就绪、Shell 退出或 I/O 失败，工作台据此决定该通道能否接受输入。以下为连接侧的状态示例。
 
 - Connecting
-- Authenticating
 - VerifyingHostKey
+- Authenticating
 - Connected
 - Disconnecting
 - Disconnected

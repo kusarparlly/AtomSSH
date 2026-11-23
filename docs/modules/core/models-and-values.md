@@ -83,10 +83,10 @@ Host key 变更不能被普通更新覆盖，必须走显式信任决策流程�
 
 传输任务模型分成两层：
 
-- `SftpTransferTask` / `RemoteCopyTask`：可持久化任务描述，只表达用户要传什么、从哪里到哪里、覆盖策略和当前状态。
+- `SftpTransferTask` 和 `RemoteCopyTask` 保存任务 ID、源与目标、方向或模式及冲突策略。当前执行结果按同一任务 ID 单独查询，Transfer 推进状态，Infrastructure 持久化。旧描述中的初始状态不能覆盖后续执行结果。
 - `TransferExecutionPlan`：运行时执行计划，表达本次执行需要使用的 `ConnectionRoute`、任务 ID 和必要执行参数。
 
-`TransferExecutionPlan` 不是长期业务事实。任务提交、重试或应用恢复后重新执行时，Application 可以重新规划路径并生成新的执行计划。
+`TransferExecutionPlan` 只属于一次执行。用户提交或手动重试时，Application 沿用已确认的端点，并按当时有效的选路条件请求 Network 规划。已指定路径失效时返回原因供用户修正或另选，存在多个有效候选时由用户选择。恢复应用后先核实中断和交付结果。
 
 ## 6. 端口转发模型
 

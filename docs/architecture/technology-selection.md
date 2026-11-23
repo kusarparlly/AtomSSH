@@ -35,13 +35,14 @@ AtomSSH 采用“dotnet 官方标准库优先，缺失能力再引入社区库�
 | --- | --- | --- | --- | --- |
 | Core 模型、值对象、结果类型 | C# / .NET BCL | 否 | Core | Core 必须保持纯净，不依赖外层实现库。 |
 | 依赖注入 | `Microsoft.Extensions.DependencyInjection` | 暂不需要 | Desktop 组合根、各模块 DI 扩展 | 内层模块只暴露 `IServiceCollection` 注册扩展，不自行 `BuildServiceProvider()`。 |
+| 应用宿主与模块生命周期 | `AtomUI.City.Core` | 已确定 | Desktop 组合根 | 通过固定提交的 Git 子模块 `external/AtomUI.City` 引用源码。模块目录由 City 源码生成器在编译时登记。 |
 | 配置与设置 | `System.Text.Json`、`System.IO` | 暂不需要 | Infrastructure | 第一版使用 JSON 文件即可；格式由 Infrastructure 隔离。 |
-| 导入导出 | `System.Text.Json`、`System.IO.Compression` | 暂不需要 | Infrastructure | 导出包不包含 secret material。 |
+| 普通配置包读写 | `System.Text.Json`、`System.IO.Compression` | 暂不需要 | Infrastructure | Application 编排全包预检、覆盖复核和逐项结果。普通包可包含凭据引用，敏感材料只通过受保护的专用路径处理。 |
 | 文件与流 | `System.IO` | 暂不需要 | Infrastructure、Transfer | 本地文件、临时文件、LocalRelay 流中转优先使用官方 API。 |
 | 日志抽象 | `Microsoft.Extensions.Logging` | 可后续评估 sink | Infrastructure | 第一版先使用官方日志抽象，文件落盘实现可保持简单。 |
-| 后台任务和取消 | `Task`、`CancellationToken`、`Channel<T>`、`PeriodicTimer` | 暂不需要 | Transfer、Session | 队列、取消、状态轮询优先使用 BCL 并发原语。 |
+| 后台任务和取消 | `Task`、`CancellationToken`、`Channel<T>`、`PeriodicTimer` | 暂不需要 | Application、Transfer、Session | Application 调度已启用主机的监控采集，Transfer 为每项传输的每次执行维护独立令牌，Session 将取消传递到实际连接及 I/O。 |
 | 网络路径规划 | C# 业务逻辑 | 否 | Network | 路径规划是 AtomSSH 业务规则，不依赖外部库。 |
-| SSH / SFTP / SCP / 端口转发 | SSH.NET | 是，第一版选 SSH.NET | Session | .NET 无官方 SSH 客户端标准库，SSH.NET 覆盖交互 shell、SFTP、SCP 和 tunnel。 |
+| SSH、SFTP 与端口转发 | SSH.NET | 是，第一版选 SSH.NET | Session | 提供交互终端、SFTP 读写与转发。首版远端复制使用两端 SFTP 通道做 LocalRelay，SCP 属后续预留。 |
 | 终端 ANSI / VT 渲染 | 待选型 | 是 | Desktop | 终端渲染不是普通文本框，不能假设 BCL 足够。 |
 | 跨平台系统凭据库 | 待选型或分平台适配 | 是 | Infrastructure | Windows 可使用系统保护能力；macOS / Linux 需要单独适配。 |
 | UI | Avalonia + AtomUI | 已确定 | Desktop | UI 类型不得进入 Core、Application、Session、Transfer、Infrastructure。 |

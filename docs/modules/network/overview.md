@@ -83,4 +83,4 @@ Network 不实现 `INetworkInventoryStore`。该 store 的稳定端口定义在 
 - Application 编排用户用例，例如“打开某个 VPC 内网节点的终端”。
 - Infrastructure 保存本地网络清单和路径配置；Network 只消费这些快照进行规划和诊断。
 - Desktop 展示节点、网段、路由状态和诊断结果。
-- Network 第一版优先手工录入和导入，不默认修改任何外部网络控制面。
+- 网络清单由 Application 编排手工登记或导入，Infrastructure 持久化。Network 使用已提交的清单规划 SSH 路径和探测端点。

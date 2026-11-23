@@ -47,9 +47,9 @@ AtomSSH 遵循以下原则：
 
 ## 4. 执行流程
 
-从运行流程看，AtomSSH 的整体执行结构分为以下层次：
+各模块在运行时承担下列职责。每个用例的实际调用顺序见表后的流程图。
 
-| 顺序 | 层 / 模块 | 职责 |
+| 序号 | 层 / 模块 | 职责 |
 | --- | --- | --- |
 | 0 | Core | 定义会话、主机、凭据引用、终端配置、SFTP、端口转发、错误和值对象等产品内核。 |
 | 1 | Presentation / Desktop UI | 基于 Avalonia 和 AtomUI 展示界面，接收用户操作，维护 UI 状态。 |
@@ -60,30 +60,35 @@ AtomSSH 遵循以下原则：
 | 6 | Infrastructure | 提供配置、凭据、known hosts、日志、本地持久化、导入导出等技术实现。 |
 | 7 | External Systems | SSH 服务器、SFTP 子系统、代理服务器、本地文件系统、系统凭据库。 |
 
-典型终端打开流程：
+默认打开先按档案和用途激活已有标签或展示正在进行的尝试。需新建连接时，按尝试 ID 执行以下流程。
 
 ```text
 TerminalWorkspaceViewModel
   -> SessionAppService
     -> IConnectionRoutePlanner
       -> ConnectionRoute
-    -> ISshSessionRuntime
-      -> ICredentialResolver
-      -> IHostKeyTrustStore
-      -> SSH protocol library
-        -> Remote SSH server
+    -> ISshSessionRuntime: follow the selected route
+      -> for each SSH hop (jump host or target), observe its host key during handshake
+        -> compare the observed key with the trust record for this endpoint
+        -> if confirmation is required, stop this attempt and return the observed identity
+        -> if trusted, acquire credentials for this authentication, authenticate, then release the lease
+        -> proceed to the next hop only after this hop succeeds
 ```
+
+遇到首次信任或指纹变更时，Application 将本次尝试、端点和指纹交给用户核实。确认后按原记录条件保存，再发起新的连接尝试，重新校验握手中实际收到的密钥。
 
 典型 SFTP 下载流程：
 
 ```text
 SftpBrowserViewModel
   -> TransferAppService
+    -> IConnectionRoutePlanner (remote endpoint)
+    -> TransferExecutionPlan
     -> ITransferTaskScheduler
       -> Transfer Runtime
-        -> ISshSessionFactory
-        -> controlled SFTP operation boundary
-          -> Remote SSH server
+        -> read the remote source through cancellable SFTP I/O (Session)
+        -> for overwrite, write to a task-specific temporary file in the local target directory
+        -> confirm delivery at the local destination, then persist the task result
 ```
 
 典型云内网目标连接流程：
@@ -112,19 +117,19 @@ RemoteCopyViewModel
     -> TransferExecutionPlan
     -> ITransferTaskScheduler
       -> Transfer Runtime
-        -> Source SFTP session
-        -> Target SFTP session
+        -> Source SFTP I/O (Session)
+        -> Target SFTP I/O and commit result (Session)
 ```
 
 会话配置、运行时连接和传输任务必须分开理解：
 
-- Application 保存的是会话配置和任务描述。
-- Application 负责在打开终端、SFTP、端口转发或传输任务前完成必要的连接路径规划。
+- Application 校验并提交档案或任务请求。Infrastructure 持久化档案、任务描述和执行结果，Transfer 负责接管队列并确认任务状态。
+- Application 在新建连接前请求 Network 规划路径。SFTP、传输和常驻转发使用本次确定的计划。绑定已有在线连接的随会话转发沿用该连接实际采用的路径。
 - Session Runtime 创建和持有短生命周期 SSH 连接与 channel。
 - Transfer Engine 执行任务时消费 Application 生成的 `TransferExecutionPlan`，不自行规划连接路径，不把 SSH client 放进任务对象。
 - Network Routing 只表达节点、网段和 SSH 连接路径，不替代云网络管理平台。
-- `RemoteCopyTask` 保存源 profile、目标 profile、源路径、目标路径和复制模式，不保存两个 SFTP client。
-- Desktop 只展示状态，不持有协议库对象。
+- `RemoteCopyTask` 保存两端的档案 ID、文件路径、冲突策略与复制模式。两端通道由 Session 持有。
+- Desktop 持有窗口、工作区、标签、焦点及待确认操作，通过 Application 提交动作并展示结果。
 
 ## 5. 依赖关系
 

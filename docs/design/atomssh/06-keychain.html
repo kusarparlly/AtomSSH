@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>body{margin:0;background:#F4F6FB}</style></head>
+<body>
+<svg width="1920" height="1200" viewBox="0 0 1920 1200" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Microsoft YaHei, sans-serif">
+<defs>
+  <g id="appicon"><path transform="scale(0.25)" fill="#FC2C04" d="M848.794 248.284c16.946 10.591 30.184 24.359 39.716 41.305s14.298 34.95 14.298 54.014v336.794c0 19.064-4.766 37.069-14.298 54.014-9.532 16.946-22.771 30.714-39.716 41.305l-282.78 168.397C549.069 954.705 531.064 960 512 960s-37.069-5.295-54.014-15.887l-282.78-168.397c-16.946-10.591-30.184-24.359-39.716-41.305-9.532-16.946-14.298-34.95-14.298-54.014V343.603c0-19.064 4.766-37.069 14.298-54.014 9.532-16.946 22.771-30.714 39.716-41.305l282.78-168.397C474.931 69.296 492.936 64 512 64s37.069 5.296 54.014 15.887l282.78 168.397zM629.56 769.362c23.3-16.946 34.95-39.187 34.95-66.723 0-27.537-12.709-41.305-38.128-41.305-8.473 0-14.827-1.059-19.064-3.177s-6.355-5.296-6.355-9.532c0-14.827 5.296-24.889 15.887-30.184s21.182-6.884 31.773-4.766c2.118-2.118 3.177-4.236 3.177-6.355l6.355-19.064c2.118-4.236 1.059-6.355-3.177-6.355-8.473-2.118-16.946-1.059-25.418 3.177V559.66c0-2.118-1.059-3.177-3.177-3.177l-15.887 9.532c-2.118 2.118-3.177 4.236-3.177 6.355v25.418c-21.182 16.946-31.773 39.187-31.773 66.723 0 14.827 3.177 24.359 9.532 28.596s16.416 6.355 30.184 6.355 20.653 6.884 20.653 20.652-7.414 23.83-22.241 30.184c-8.473 4.236-18.005 5.296-28.596 3.177h-3.177c-2.118 2.118-3.177 4.236-3.177 6.355l-6.355 22.241c0 2.118 1.059 3.177 3.177 3.177 10.591 4.236 21.182 3.177 31.773-3.177v25.418c0 4.236 1.059 5.296 3.177 3.177l15.887-9.532c2.118-2.118 3.177-4.236 3.177-6.355v-25.417z m146.156-57.192l-69.901 41.305c-2.118 2.118-3.177 4.236-3.177 6.355v19.064h3.177l69.901-44.482c2.118 0 3.177-1.059 3.177-3.177l-3.177-19.065z m50.837-393.986c12.709-6.355 23.83-8.473 33.362-6.355s16.416 7.414 20.652 15.887c-4.236-27.537-18.005-48.719-41.305-63.546L556.482 95.773c-12.709-6.355-27.007-9.532-42.894-9.532-15.887 0-31.243 3.177-46.071 9.532L184.738 264.17c-12.709 8.473-23.3 20.123-31.773 34.95-8.473 14.827-12.709 29.655-12.709 44.482v336.794c0 14.827 4.236 29.655 12.709 44.482 8.473 14.827 19.064 26.477 31.773 34.95l282.78 168.397c14.827 6.355 29.655 9.532 44.482 9.532h15.887c-16.946-6.355-25.418-21.182-25.418-44.482V566.014c0-19.064 4.766-34.95 14.298-47.66 9.532-12.709 23.83-24.359 42.894-34.95l266.892-165.22z"/></g>
+</defs>
+<style>
+  .t-app   { fill:#1A2233; font-size:15px; font-weight:700; }
+  .t-logo  { fill:#1A2233; font-size:19px; font-weight:700; }
+  .t-nav   { fill:#3D4C63; font-size:13.5px; font-weight:600; }
+  .t-navOn { fill:#1F6BFF; font-size:13.5px; font-weight:600; }
+  .t-mute  { fill:#8B99B0; font-size:11.5px; }
+  .t-name  { fill:#1A2233; font-size:13px; font-weight:600; }
+  .t-sub   { fill:#8B99B0; font-size:10.5px; }
+  .t-sec   { fill:#8B99B0; font-size:11px; font-weight:700; letter-spacing:1px; }
+  .t-ui    { fill:#3D4C63; font-size:12px; }
+  .t-ui-sm { fill:#5A6B85; font-size:11px; }
+  .t-lbl   { fill:#1A2233; font-size:12.5px; font-weight:600; }
+  .t-fp    { fill:#61728F; font-size:10.5px; }
+  .mono    { font-family: Cascadia Mono, Consolas, monospace; }
+</style>
+
+<rect width="1920" height="1200" fill="#F4F6FB"/>
+
+<!-- ============ title bar ============ -->
+<rect width="1920" height="48" fill="#FFFFFF"/>
+<line x1="0" y1="48" x2="1920" y2="48" stroke="#E3E9F2" stroke-width="1"/>
+<text class="t-app" x="24" y="29">钥匙串</text>
+<line x1="1801" y1="25" x2="1811" y2="25" stroke="#5A6B85" stroke-width="1.2"/>
+<rect x="1847" y="20" width="10" height="10" fill="none" stroke="#5A6B85" stroke-width="1.2"/>
+<line x1="1893" y1="21" x2="1903" y2="31" stroke="#5A6B85" stroke-width="1.2"/>
+<line x1="1903" y1="21" x2="1893" y2="31" stroke="#5A6B85" stroke-width="1.2"/>
+
+<!-- ============ sidebar ============ -->
+<rect x="0" y="48" width="232" height="1152" fill="#FFFFFF"/>
+<line x1="232" y1="48" x2="232" y2="1200" stroke="#E3E9F2" stroke-width="1"/>
+<use href="#appicon" transform="translate(22,74) scale(0.140625)"/>
+<text class="t-logo" x="68" y="99">AtomSSH</text>
+<rect x="33" y="150" width="14" height="12" rx="3" fill="none" stroke="#5A6B85" stroke-width="1.6"/>
+<polyline points="37,154 40,157 37,160" fill="none" stroke="#5A6B85" stroke-width="1.6"/>
+<line x1="43" y1="160" x2="47" y2="160" stroke="#5A6B85" stroke-width="1.6"/>
+<text class="t-nav" x="62" y="157">工作台</text>
+<g fill="none" stroke="#5A6B85" stroke-width="1.6">
+  <rect x="33" y="193" width="6.5" height="6.5" rx="1.5"/><rect x="41.5" y="193" width="6.5" height="6.5" rx="1.5"/>
+  <rect x="33" y="201.5" width="6.5" height="6.5" rx="1.5"/><rect x="41.5" y="201.5" width="6.5" height="6.5" rx="1.5"/>
+</g>
+<text class="t-nav" x="62" y="205">主机</text>
+<g stroke="#5A6B85" stroke-width="1.6" fill="none">
+  <polyline points="32,248 36.5,248 39.5,241 43,255 46,248 48,248"/>
+</g>
+<text class="t-nav" x="62" y="253">监控</text>
+<rect x="16" y="268" width="200" height="40" rx="10" fill="#EAF1FE"/>
+<rect x="16" y="276" width="3" height="24" rx="1.5" fill="#1F6BFF"/>
+<g stroke="#1F6BFF" stroke-width="1.6" fill="none">
+  <circle cx="36" cy="289" r="4"/>
+  <path d="M39.5 292.5 L46 299 M42.5 294.5 l3.5 -3.5 M45 297 l3.5 -3.5"/>
+</g>
+<text class="t-navOn" x="62" y="297">钥匙串</text>
+<g stroke="#5A6B85" stroke-width="1.6" fill="none">
+  <circle cx="40" cy="328" r="7.5"/>
+  <ellipse cx="40" cy="328" rx="3.5" ry="7.5"/>
+  <line x1="32.5" y1="328" x2="47.5" y2="328"/>
+</g>
+<text class="t-nav" x="62" y="333">代理</text>
+<g stroke="#5A6B85" stroke-width="1.6" fill="none">
+  <path d="M32 372 h16 m0 0 l-4 -4 m4 4 l-4 4"/>
+  <path d="M48 380 h-16 m0 0 l4 -4 m-4 4 l4 4"/>
+</g>
+<text class="t-nav" x="62" y="381">端口转发</text>
+<circle cx="40" cy="1124" r="5.5" fill="none" stroke="#5A6B85" stroke-width="1.6"/>
+<circle cx="40" cy="1124" r="1.8" fill="#5A6B85"/>
+<g stroke="#5A6B85" stroke-width="1.6">
+  <line x1="40" y1="1115.5" x2="40" y2="1118.5"/><line x1="40" y1="1129.5" x2="40" y2="1132.5"/>
+  <line x1="31.5" y1="1124" x2="34.5" y2="1124"/><line x1="45.5" y1="1124" x2="48.5" y2="1124"/>
+</g>
+<text class="t-nav" x="62" y="1129">设置</text>
+
+<!-- ============ toolbar ============ -->
+<rect x="248" y="64" width="320" height="36" rx="9" fill="#FFFFFF" stroke="#E3E9F2" stroke-width="1.2"/>
+<circle cx="268" cy="82" r="5" fill="none" stroke="#8B99B0" stroke-width="1.5"/>
+<line x1="272" y1="86" x2="276" y2="90" stroke="#8B99B0" stroke-width="1.5"/>
+<text class="t-mute" x="286" y="86">搜索凭据…</text>
+<rect x="584" y="64" width="150" height="36" rx="9" fill="#1F6BFF"/>
+<text x="659" y="87" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="600">＋ 新建凭据 ⌄</text>
+<rect x="746" y="64" width="150" height="36" rx="9" fill="#FFFFFF" stroke="#E3E9F2" stroke-width="1.2"/>
+<text class="t-ui" x="821" y="87" text-anchor="middle" font-size="12.5">⤓ 导入 ⌄</text>
+<rect x="908" y="64" width="110" height="36" rx="9" fill="#F0FDF4" stroke="#B7E4C7" stroke-width="1"/>
+<circle cx="928" cy="82" r="4" fill="#2EA55F"/>
+<text x="940" y="87" fill="#2EA55F" font-size="11.5" font-weight="600">已解锁</text>
+
+<!-- ============ security strip ============ -->
+<rect x="248" y="116" width="1156" height="34" rx="8" fill="#F0FDF4"/>
+<circle cx="272" cy="133" r="8" fill="none" stroke="#2EA55F" stroke-width="1.5"/>
+<path d="M269 133 l2.5 2.5 L276 130" fill="none" stroke="#2EA55F" stroke-width="1.5"/>
+<text x="290" y="138" fill="#2EA55F" font-size="11.5" font-weight="600">凭据在本机加密保存 · 导入所选私钥文件时只读原件</text>
+<rect x="1258" y="121" width="134" height="26" rx="6" fill="#FFFFFF" stroke="#B7E4C7" stroke-width="1"/>
+<text x="1325" y="139" text-anchor="middle" fill="#2EA55F" font-size="11.5">⬇ 导出加密包</text>
+
+<!-- ============ credential list card ============ -->
+<rect x="248" y="162" width="1156" height="490" rx="12" fill="#FFFFFF" stroke="#E3E9F2" stroke-width="1.2"/>
+<text class="t-name" x="272" y="196" font-size="14">凭据</text>
+<text class="t-mute" x="1374" y="196" text-anchor="end">4 条 · 全部已加密</text>
+<line x1="272" y1="212" x2="1380" y2="212" stroke="#E3E9F2" stroke-width="1"/>
+<!-- row 1: prod-key-ed25519 -->
+<rect x="264" y="222" width="1128" height="80" rx="10" fill="#F8FAFD"/>
+<rect x="280" y="238" width="44" height="44" rx="10" fill="#EAF1FE"/>
+<g stroke="#1F6BFF" stroke-width="1.8" fill="none">
+  <circle cx="295" cy="253" r="5"/>
+  <path d="M299.5 257.5 L312 270 M304 262 l4 -4 M307 265 l4 -4"/>
+</g>
+<text class="t-name" x="340" y="252">prod-key-ed25519</text>
+<text class="t-fp mono" x="340" y="274">ED25519 公钥 · SHA256:mimXWrgNQKQnLm4f9x8aDvTjCiYbHqAsPn1Ew2Rf4Vg</text>
+<text class="t-ui-sm" x="1160" y="252" text-anchor="end">关联 3 台主机</text>
+<text class="t-sub" x="1160" y="274" text-anchor="end">添加于 2026-06-12</text>
+<text class="t-mute" x="1360" y="266" text-anchor="middle" font-size="13">⋯</text>
+<!-- row 2: deploy-key-rsa -->
+<rect x="280" y="318" width="44" height="44" rx="10" fill="#EAF1FE"/>
+<g stroke="#1F6BFF" stroke-width="1.8" fill="none">
+  <circle cx="295" cy="333" r="5"/>
+  <path d="M299.5 337.5 L312 350 M304 342 l4 -4 M307 345 l4 -4"/>
+</g>
+<text class="t-name" x="340" y="332">deploy-key-rsa</text>
+<text class="t-fp mono" x="340" y="354">RSA 4096 公钥 · SHA256:8fGh2kQw5nRtY7uIoP9aLzXdCvB1mNe3Js4Hg6Td5Fy</text>
+<text class="t-ui-sm" x="1160" y="332" text-anchor="end">关联 2 台主机</text>
+<text class="t-sub" x="1160" y="354" text-anchor="end">添加于 2026-03-04</text>
+<text class="t-mute" x="1360" y="346" text-anchor="middle" font-size="13">⋯</text>
+<line x1="272" y1="380" x2="1380" y2="380" stroke="#F1F4F9" stroke-width="1"/>
+<!-- row 3: admin-password -->
+<rect x="280" y="406" width="44" height="44" rx="10" fill="#F0FDF4"/>
+<circle cx="292" cy="424" r="2.5" fill="#2EA55F"/><circle cx="301" cy="424" r="2.5" fill="#2EA55F"/><circle cx="310" cy="424" r="2.5" fill="#2EA55F"/>
+<text class="t-name" x="340" y="420">admin-password</text>
+<text class="t-fp mono" x="340" y="442">密码认证 · 用户 admin · 存于本机保险库</text>
+<text class="t-ui-sm" x="1160" y="420" text-anchor="end">关联 1 台主机</text>
+<text class="t-sub" x="1160" y="442" text-anchor="end">添加于 2026-05-20</text>
+<text class="t-mute" x="1360" y="434" text-anchor="middle" font-size="13">⋯</text>
+<line x1="272" y1="468" x2="1380" y2="468" stroke="#F1F4F9" stroke-width="1"/>
+<!-- row 4: legacy-putty-key -->
+<rect x="280" y="494" width="44" height="44" rx="10" fill="#EAF1FE"/>
+<g stroke="#1F6BFF" stroke-width="1.8" fill="none">
+  <circle cx="295" cy="509" r="5"/>
+  <path d="M299.5 513.5 L312 526 M304 518 l4 -4 M307 521 l4 -4"/>
+</g>
+<text class="t-name" x="340" y="508">legacy-putty-key</text>
+<text class="t-fp mono" x="340" y="530">RSA 2048 公钥 · 从 PuTTY .ppk 导入 · SHA256:0p9Az8Ub7yVg6tCx5rD4e</text>
+<text class="t-ui-sm" x="1160" y="508" text-anchor="end">关联 0 台主机</text>
+<text class="t-sub" x="1160" y="530" text-anchor="end">添加于 2026-01-15</text>
+<text class="t-mute" x="1360" y="522" text-anchor="middle" font-size="13">⋯</text>
+<text class="t-mute" x="272" y="632">删除被引用的凭据时，将提示引用它的主机数量并要求确认</text>
+
+<!-- ============ security explainer card ============ -->
+<rect x="248" y="668" width="1156" height="220" rx="12" fill="#FFFFFF" stroke="#E3E9F2" stroke-width="1.2"/>
+<circle cx="330" cy="742" r="24" fill="#EAF1FE"/>
+<g stroke="#1F6BFF" stroke-width="1.8" fill="none">
+  <rect x="318" y="730" width="24" height="18" rx="4"/>
+  <path d="M324 730 v-5 a6 6 0 0 1 12 0 v5"/>
+  <circle cx="330" cy="739" r="2" fill="#1F6BFF"/>
+</g>
+<text class="t-name" x="292" y="800" font-size="13.5">主密码保险库方案</text>
+<text class="t-sub" x="292" y="824">整个保险库以主密码派生密钥加密落盘</text>
+<text class="t-sub" x="292" y="842">私钥永不明文存储、永不进日志</text>
+<circle cx="722" cy="742" r="24" fill="#FBF3E2"/>
+<g stroke="#B97E14" stroke-width="1.8" fill="none">
+  <circle cx="722" cy="738" r="7"/>
+  <path d="M722 745 v9 M717 748 h10 M718 752 h8"/>
+</g>
+<text class="t-name" x="684" y="800" font-size="13.5">自动锁定</text>
+<text class="t-sub" x="684" y="824">空闲 15 分钟自动锁定保险库</text>
+<text class="t-sub" x="684" y="842">解锁需主密码 · 时长在设置中调整</text>
+<circle cx="1114" cy="742" r="24" fill="#F0FDF4"/>
+<g stroke="#2EA55F" stroke-width="1.8" fill="none">
+  <path d="M1104 734 h14 a3 3 0 0 1 3 3 v8 a3 3 0 0 1 -3 3 h-14 a3 3 0 0 1 -3 -3 v-8 a3 3 0 0 1 3 -3 z"/>
+  <path d="M1108 737 v-2 a5 5 0 0 1 10 0 v2"/>
+  <circle cx="1111" cy="743" r="2" fill="#2EA55F"/>
+</g>
+<text class="t-name" x="1076" y="800" font-size="13.5">加密换机迁移（延后）</text>
+<text class="t-sub" x="1076" y="824">换机时导出主密码加密包，自行携带导入</text>
+<text class="t-sub" x="1076" y="842">无任何云端通道 · AtomSSH 不经手传输</text>
+
+<!-- ============ import sources card ============ -->
+<rect x="248" y="904" width="1156" height="244" rx="12" fill="#FFFFFF" stroke="#E3E9F2" stroke-width="1.2"/>
+<text class="t-name" x="272" y="938" font-size="14">导入来源</text>
+<text class="t-mute" x="272" y="960" font-size="11.5">导入为只读拷贝 · 原始 ~/.ssh 文件不删不改 · 拆分后自动归入主机库 / 钥匙串 / 已知主机</text>
+<line x1="272" y1="976" x2="1880" y2="976" stroke="#E3E9F2" stroke-width="1" transform="translate(0,0)"/>
+<rect x="272" y="992" width="360" height="120" rx="10" fill="#F8FAFD" stroke="#E3E9F2" stroke-width="1"/>
+<text class="t-name" x="292" y="1022" font-size="13">OpenSSH (~/.ssh)</text>
+<text class="t-sub" x="292" y="1048">config 主机条目 → 主机库</text>
+<text class="t-sub" x="292" y="1068">私钥 + 口令 → 钥匙串</text>
+<text class="t-sub" x="292" y="1088">known_hosts → 主机库（信任记录）</text>
+<rect x="652" y="992" width="360" height="120" rx="10" fill="#F8FAFD" stroke="#E3E9F2" stroke-width="1"/>
+<text class="t-name" x="672" y="1022" font-size="13">PuTTY (.ppk / 注册表)</text>
+<text class="t-sub" x="672" y="1048">.ppk 私钥格式自动转换</text>
+<text class="t-sub" x="672" y="1068">会话配置迁移为主机档案</text>
+<rect x="1032" y="992" width="360" height="120" rx="10" fill="#F8FAFD" stroke="#E3E9F2" stroke-width="1"/>
+<text class="t-name" x="1052" y="1022" font-size="13">加密导出包 (.atomvault)</text>
+<text class="t-sub" x="1052" y="1048">另一台设备手动携带的换机文件</text>
+<text class="t-sub" x="1052" y="1068">导入需输入原主密码解锁</text>
+
+<!-- ============ new credential drawer ============ -->
+<rect x="1420" y="48" width="500" height="1152" fill="#FFFFFF"/>
+<line x1="1420" y1="48" x2="1420" y2="1200" stroke="#E3E9F2" stroke-width="1"/>
+<text class="t-app" x="1444" y="88" font-size="16">新建凭据</text>
+<line x1="1420" y1="64" x2="1904" y2="64" stroke="#E3E9F2" stroke-width="0"/>
+<text class="t-mute" x="1884" y="86" text-anchor="end" font-size="14">×</text>
+<text class="t-sec" x="1444" y="132">类型</text>
+<rect x="1444" y="144" width="220" height="32" rx="8" fill="#EAF1FE" stroke="#1F6BFF" stroke-width="1.2"/>
+<text x="1514" y="165" text-anchor="middle" fill="#1F6BFF" font-size="12.5" font-weight="600">SSH 密钥</text>
+<rect x="1672" y="144" width="208" height="32" rx="8" fill="#F1F4F9"/>
+<text class="t-ui" x="1776" y="165" text-anchor="middle" font-size="12.5">密码</text>
+<text class="t-sec" x="1444" y="216">名称</text>
+<rect x="1444" y="228" width="452" height="34" rx="8" fill="#FFFFFF" stroke="#E3E9F2" stroke-width="1.2"/>
+<text class="t-ui" x="1458" y="250">prod-key-ed25519</text>
+<text class="t-sec" x="1444" y="296">私钥来源</text>
+<rect x="1444" y="308" width="212" height="30" rx="8" fill="#EAF1FE" stroke="#1F6BFF" stroke-width="1"/>
+<text x="1504" y="328" text-anchor="middle" fill="#1F6BFF" font-size="12" font-weight="600">粘贴文本</text>
+<rect x="1684" y="308" width="212" height="30" rx="8" fill="#F1F4F9"/>
+<text class="t-ui" x="1774" y="328" text-anchor="middle" font-size="12">上传文件</text>
+<rect x="1444" y="350" width="452" height="120" rx="8" fill="#0D1420"/>
+<g class="mono" font-size="10.5">
+  <text x="1460" y="374" fill="#8B99B0">-----BEGIN OPENSSH PRIVATE KEY-----</text>
+  <text x="1460" y="392" fill="#6E819D">b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9u</text>
+  <text x="1460" y="410" fill="#6E819D">ZQAAAAAAAAABAAABFwAAAAdzc2gtcnNhAAAA</text>
+  <text x="1460" y="428" fill="#6E819D">AwAAABEAnJQGfKJ3rPmZ8x1oQvT2EAAAAA</text>
+  <text x="1460" y="446" fill="#546680">……</text>
+</g>
+<text class="t-sec" x="1444" y="508">私钥口令（可选）</text>
+<rect x="1444" y="520" width="452" height="34" rx="8" fill="#FFFFFF" stroke="#E3E9F2" stroke-width="1.2"/>
+<text class="t-mute mono" x="1458" y="542">••••••••••••</text>
+<text class="t-mute" x="1444" y="580" font-size="11">加密私钥未保存口令时，连接需提供口令</text>
+<text class="t-row" x="1444" y="616" font-size="12.5">保存口令到保险库</text>
+<text class="t-mute" x="1444" y="636" font-size="11">开启后连接免输口令 · 口令加密存于本机</text>
+<rect x="1856" y="602" width="40" height="22" rx="11" fill="#C9D4E4"/>
+<circle cx="1851" cy="613" r="8" fill="#FFFFFF"/>
+<line x1="1444" y1="664" x2="1880" y2="664" stroke="#E3E9F2" stroke-width="1"/>
+<text class="t-sec" x="1444" y="700">指纹（粘贴后自动生成）</text>
+<rect x="1444" y="712" width="452" height="44" rx="8" fill="#F8FAFD" stroke="#D6DEEA" stroke-width="1"/>
+<text class="t-ui-sm mono" x="1458" y="730">ED25519</text>
+<text class="t-fp mono" x="1458" y="748">SHA256:mimXWrgNQKQnLm4f9x8aDvTjCiYbHqAsPn1Ew2Rf4Vg</text>
+<text class="t-mute" x="1444" y="790" font-size="11">保存后私钥即刻加密入库 · 原始 ~/.ssh 文件不改动</text>
+<rect x="1444" y="1104" width="452" height="36" rx="9" fill="#1F6BFF"/>
+<text x="1662" y="1127" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="600">保存到保险库</text>
+
+<!-- ============ status bar ============ -->
+<rect x="0" y="1172" width="1920" height="28" fill="#FFFFFF"/>
+<line x1="0" y1="1172" x2="1920" y2="1172" stroke="#E3E9F2" stroke-width="1"/>
+<text class="t-ui-sm" x="24" y="1190">就绪</text>
+<text class="t-ui-sm" x="96" y="1190">保险库已解锁 · 凭据 4 条</text>
+<text class="t-ui-sm" x="1896" y="1190" text-anchor="end">已连接会话 1 · 后台运行中</text>
+</svg>
+<div class="doc">
+<style>
+.doc{background:#FFFFFF;border-top:1px solid #E3E9F2;padding:40px 64px;font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:#1A2233;max-width:1500px}
+.doc h2{font-size:22px;margin:0 0 8px}
+.doc h3{font-size:15px;margin:24px 0 8px;color:#1F6BFF}
+.doc p{font-size:13.5px;line-height:1.8;margin:6px 0}
+.doc ul{margin:6px 0;padding-left:20px}
+.doc li{font-size:13.5px;line-height:1.9}
+.doc .doc-note{color:#8B99B0;font-size:12px;border-left:3px solid #E3E9F2;padding-left:10px}
+</style>
+<h2>06 · 钥匙串 — 交互与业务说明</h2>
+<p class="doc-note">此页附注位于 1920×1200 图面之外。图中单文件主密码保险库、锁定和扩展摘要均为首版待定方案，完整凭据换机迁移延后。 交付范围见<a href="../../product/features.md#凭据可用性与主机身份">产品清单</a>，工程分工见<a href="../../modules/overview.md#6-七模块工程职责清单">七模块职责</a>。</p>
+<h3>页面定位</h3>
+<p>钥匙串管理本机加密保存的登录私钥和密码。导入所选文件时只读来源。图中演示的单文件主密码保险库首版待定，完整加密换机迁移延后。</p>
+<h3>业务逻辑（界面元素 ↔ 后端模块）</h3>
+<ul>
+<li><b>凭据列表</b>。Desktop 经 Application 查询安全摘要、名称、类型、可用性和关联主机数。算法、用户公钥指纹、添加时间与来源的扩展展示首版待定。</li>
+<li><b>两种指纹</b>。用户公钥指纹标识用于登录的密钥。服务器身份依据本次 SSH 握手收到的 Host Key 与该端点的信任记录判定。</li>
+<li><b>引用</b>。档案保存凭据 ID。删除前列出引用并检查活动连接与传输保护，获确认删除后保留主机档案，下次使用时提示补配。</li>
+<li><b>私钥口令</b>。本地就绪摘要可提示连接时需输入口令。按次输入、取消、重输及显式加密保存的完整交互首版待定。</li>
+<li><b>迁移来源（延后）</b>。完整 OpenSSH、PuTTY 迁移按类型拆分为档案、凭据及已知主机，原文件只读。普通配置包可携带凭据引用。</li>
+<li><b>加密换机迁移（延后）</b>。由用户携带 .atomvault，在目标设备用来源设备的主密码解锁、预检后导入。</li>
+</ul>
+<h3>交互逻辑</h3>
+<ul>
+<li><b>主密码生命周期（首版待定）</b>。若采用此保险库，未初始化时设置主密码，已建库时按锁定状态显示内容。更改或遗忘后重置需单独确认，以实际保存结果反馈。</li>
+<li>若采用锁定机制，锁定后查看或取用新材料须先解锁，已认证连接继续工作。15 分钟是图中示例。</li>
+<li>新建凭据时选择密码或私钥，可粘贴或只读导入所选文件。保存前校验材料适用于所选认证方式，再加密入库。即时生成公钥摘要首版待定。</li>
+<li>行菜单可重命名或删除凭据。删除仍被引用的凭据时展示影响并取得确认。公钥指纹详情属于首版待定的扩展摘要。</li>
+<li>图中的加密包导出和完整凭据迁移入口属于延后方案。普通配置包导入导出独立处理。</li>
+<li>凭据更新影响下一次认证或重连。已认证连接继续工作。主机详情只查询本地安全摘要，能否登录以实际认证结果为准。</li>
+<li><b>空状态</b>。若采用主密码保险库，仅未初始化时创建。已解锁但无条目时可新建或导入已支持的条目，已锁定时提示解锁。</li>
+</ul>
+</div>
+</body></html>

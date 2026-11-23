@@ -56,4 +56,4 @@ src/AtomSSH.Session/
 - 每个活动连接必须可关闭、可查询状态、可映射错误。
 - Host key 变化必须阻断连接并返回信任决策需求。
 - Terminal channel 的输入输出必须通过抽象边界进入 UI。
-- Port forward listener 必须明确绑定到活动 SSH 会话或短生命周期连接。
+- 随会话监听器绑定选定的在线连接。常驻监听器占用专用连接至规则停止或应用退出。

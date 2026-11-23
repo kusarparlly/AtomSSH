@@ -6,7 +6,7 @@
 >
 > 冻结范围：当前文档定义的工程实现顺序、阶段边界、禁止跳步规则和阶段完成条件
 >
-> 变更规则：实现阶段不得随意调整本文档定义的实现顺序；如需调整，必须先说明原因，再同步更新相关 architecture、modules、ui 文档。
+> 变更规则：实现阶段不得随意调整本文档定义的实现顺序。如需调整，必须先说明原因，再同步更新相关架构文档、模块文档和 [AtomSSH 界面设计稿](../design/atomssh/)。
 
 本文档定义 AtomSSH 从设计文档进入代码实现时的落地顺序。
 
@@ -18,7 +18,7 @@
 - 先 Desktop 空 Shell，后复杂终端工作区。
 - 先 fake session / fake SFTP，后真实连接。
 - 先可编译、可启动、依赖方向正确，再追求功能完整。
-- 每次实现具体功能前，必须读取 `docs/product/features.md`，确认该功能的产品边界、MVP 范围和产品模块到工程模块的映射。
+- 每项施工以[业务功能能力与版本范围](../product/features.md)和[七模块工程职责](../modules/overview.md)为准。路线图用于安排顺序，阶段验收结果见[验收记录](acceptance-log.md)。
 
 ## 2. Phase 0：工程骨架
 
@@ -143,7 +143,7 @@
 - network inventory / route planning / diagnostics 用例。
 - SFTP 浏览用例。
 - transfer 创建和查询用例。
-- transfer 提交、重试和恢复前生成 `TransferExecutionPlan`。
+- 提交任务或用户手动重试前生成 `TransferExecutionPlan`。应用重启先识别未完成任务并核实交付结果。
 - port forwarding 管理用例。
 - command snippets 用例。
 - settings 用例。
@@ -303,6 +303,8 @@
 - 常见失败都有可读、脱敏、可诊断的错误。
 - build / test / desktop smoke / secret scan 均可执行并记录结果。
 
+以上是 Phase 11 的阶段条件。按当前产品清单验收 MVP 时，还需覆盖 Linux 主机基础监控：用户显式启用后可在没有终端标签时采集 CPU、内存、磁盘和负载，按实际状态展示告警与恢复。完整交付范围见 [MVP 收敛清单](../product/features.md#14-mvp-收敛清单)。
+
 ## 14. Phase 12：非 UI 模块真实化与工程加固
 
 目标：在暂缓 `AtomSSH.Desktop` 的前提下，把 Core、Application、Network、Session、Transfer、Infrastructure 从“最小闭环 / fake 链路 / 骨架验证”推进到真实业务代码可承载 Desktop 接入的状态。
@@ -332,7 +334,7 @@
 
 - 非 Desktop 模块默认生产注册不再指向 fake runtime。
 - fake 实现仅用于测试、开发演示或显式 fake composition。
-- product 功能文档中非 UI 主线能力均有真实实现或清晰结构化未实现错误。
+- 对本阶段尚不支持的分支返回结构化错误。产品已要求的多级跳板等能力仍须通过实际场景验收。
 - build / test / secret scan / 架构边界扫描均通过。
 
 ## 15. 跳步规则
@@ -347,13 +349,13 @@
 - 未完成 SFTP 最小闭环就做断点续传和复杂并发。
 - 未完成远端复制 LocalRelay 就做复杂 rsync 编排。
 - 未完成 Phase 12 非 UI 模块真实化就把 Desktop UI 直接绑定到底层 fake 实现。
-- 未完成凭据安全存储就把 password、private key body 或 passphrase 写入普通配置文件。
+- 将密码、私钥正文或口令写入普通配置文件。
 
 如果必须跳步，必须先更新本文档，并说明跳步原因、风险和回滚方式。
 
-## 16. 当前推荐起点
+## 16. Phase 12 的实施顺序
 
-当前推荐从 Phase 12 开始：
+以下为 Phase 12 原定的推进顺序。已执行的自动检查与仍需真实环境验证的事项见[验收记录](acceptance-log.md)，当前产品缺口见[需求实现缺口](requirement-gaps.md)。
 
 ```text
 Phase 12：非 UI 模块真实化与工程加固

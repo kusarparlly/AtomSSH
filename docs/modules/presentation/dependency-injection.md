@@ -10,6 +10,8 @@
 
 Desktop 是唯一生产组合根。
 
+`AtomSSHDesktopModule` 通过 City 生成的模块目录接入 `ApplicationHost`。模块在 `ConfigureServices` 中调用现有生产注册入口，Host 构建时启用服务和作用域验证。启动检查复用 Infrastructure 的数据目录与 Application 的设置查询。窗口生命周期由后续 Presentation 接入 City Host。
+
 允许：
 
 - 调用 `AddAtomSSHApplication()`。

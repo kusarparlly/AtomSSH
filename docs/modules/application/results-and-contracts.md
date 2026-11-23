@@ -43,3 +43,5 @@ Application 用例优先返回 Core 的 `OperationResult<T>`。
 - 关联对象 ID，例如 profile ID 或 task ID。
 
 错误详情不得包含密码、私钥、passphrase、完整连接串或敏感路径。
+
+连接诊断按本次尝试汇集节点、阶段和实际结果。入口 TCP 探测取自 Network，代理握手、主机指纹校验和 SSH 认证取自实际建连的 Session。摘要应能指出失败节点和阶段，详情保留已验证步骤，标明等待用户决定、取消和尚未验证的后续步骤。用户取消与超时分别返回。[Core 职责清单第 23 项](../core/responsibilities.md#23-连接诊断的节点阶段与实际结果)

@@ -12,28 +12,27 @@
 
 `ITransferTaskScheduler` 负责提交、取消、重试任务。提交执行时必须接收任务描述和 Application 生成的运行时执行计划，不能在 scheduler 或 worker 内部规划连接路径。
 
-第一版只需要单 worker 或有限并发，不做复杂限速和断点续传。
+首版支持多个上传、下载并行，每项任务的每次执行独立使用取消令牌。可配置的并发上限首版待定，复杂并发调度、全局限速及按字节续传延后。
 
 ## 2. Worker
 
 Worker 是短生命周期执行对象：
 
 - 读取任务描述。
-- 解析 profile 和凭据。
-- 创建 SFTP channel。
-- 执行上传或下载。
-- 更新进度和最终状态。
-- 释放通道和凭据 lease。
+- 消费 Application 提供的档案与已规划路径。
+- 通过 Session 的 SFTP 端口获取本任务使用的 I/O。SSH 认证和短期凭据由 Session 管理。
+- 上传时通过 Session 写入远端目标，下载时通过 Session 读取远端源文件并写入本地目标。覆盖已有文件时，在目标目录写入本任务独有的临时文件，完整写入后再安全替换。
+- 按本次执行更新实际读写的字节数及进度。
+- 等待实际 I/O 停止并释放本任务的资源。Transfer 按最终目标是否已交付确定结果，另用独立的收尾令牌保存终态。最终替换结果未知时先核实，文件已交付但终态保存失败时只修复历史。
 
 Worker 不应注册为全局 Singleton。
 
 远端到远端复制第一版只实现 `LocalRelay` worker：
 
-- 为源 profile 创建读取用 SFTP channel。
-- 为目标 profile 创建写入用 SFTP channel。
-- 数据经本机内存流或受控临时文件中转。
+- 通过 Session 分别打开源端读流与目标端写流。
+- 用有界内存分块中转。目标目录中的临时文件用于安全提交。
 - 进度统一写入 `ITransferStateStore`。
-- 任务结束、失败或取消时释放两个 SFTP channel、凭据 lease 和临时文件。
+- 任务结束、失败或取消时结束两端 I/O，按目标端实际提交结果收尾并清理本任务的临时文件。[远端复制的已确认分工](../core/responsibilities.md#15-远端到远端复制的本机流式中转)
 
 第一版不得实现 `RemoteCommand`、scp 或 rsync 执行路径，避免 Transfer 模块同时承担远端命令编排、shell 语义和跨主机策略路由职责。
 

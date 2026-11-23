@@ -30,7 +30,7 @@ Core 定义端口是为了稳定跨模块契约，不代表 Core 承担存储、
 - `IHostKeyTrustStore`：保存 known hosts 和 host key 信任决策。
 - `ITransferTaskStore`：保存上传、下载和远端复制等传输任务描述。
 - `ITransferStateStore`：保存和查询传输状态快照。
-- `INetworkInventoryStore`：保存网络空间、内网节点、跳板机引用和连接路径元数据。
+- `INetworkInventoryStore` 保存网络空间、内网节点和跳板等选路配置。本次选定的 `ConnectionRoute`、实际经过的节点和分段结果由本次运行持有。
 - `ICommandSnippetRepository`：保存命令片段和分组。
 
 仓储端口只能使用 Core 类型和 BCL 类型。
@@ -40,26 +40,26 @@ Core 定义端口是为了稳定跨模块契约，不代表 Core 承担存储、
 - `ICredentialStore`：保存、更新、删除凭据密文和元数据。
 - `ICredentialResolver`：按 `CredentialRef` 解析运行时凭据材料。
 
-运行时凭据材料必须有明确释放语义，不能长期缓存到 Application 或 ViewModel。
+Session 按次取用认证材料，在认证结束时释放 lease。Application 和 Desktop 可以处理业务所需的凭据引用或安全摘要。密码、私钥、口令及 lease 留在受控的凭据和认证边界内。
 
 ## 3. 会话端口
 
-- `ISshSessionRuntime`：创建、查询、关闭活动 SSH 会话。
-- `ISshSessionFactory`：基于 profile 和凭据创建短生命周期连接。
+- `ISshSessionRuntime` 负责按尝试发起或取消连接，成功后关联会话实例，按通道操作终端或按连接断开。
+- `ISshSessionFactory` 使用已选路径和凭据引用请求短连接，由 Session 在认证时取用材料。
 - `ITerminalChannel`：表达受控终端输入输出边界，不暴露协议库对象，不作为 ViewModel 可长期持有的底层运行时对象。
 - `ISftpBrowser`：列目录、创建目录、删除、重命名等短 SFTP 操作。
 
-Session 端口返回会话实例 ID、状态快照或受控 I/O 句柄，不能泄漏具体 SSH client、shell stream、PTY channel 或 SFTP client 类型。
+Session 对外报告尝试 ID、连接与通道 ID、状态快照或受控 I/O 句柄。SSH client、shell stream、PTY 和 SFTP client 的所有权保留在 Session。
 
 ## 4. 端口转发端口
 
 - `IPortForwardRuntime`：启动、停止、查询端口转发实例。
-- `IPortForwardProfileRepository`：保存端口转发配置。实现阶段可以将端口转发作为独立仓储，也可以作为 profile 的子配置持久化，但 Core 端口语义必须保持独立。
+- `IPortForwardProfileRepository` 按独立规则 ID 保存与查询转发配置。Infrastructure 将规则持久化到本机数据目录的 `port-forward-profiles.json`，停止监听后仍可复用该规则。
 
 ## 5. 网络路径端口
 
 - `IConnectionRoutePlanner`：根据目标 profile、网络清单、跳板机和用户选择生成 `ConnectionRoute`。
-- `INetworkDiagnosticsService`：诊断直连、跳板机、代理链和目标 SSH 端口的可达性。
+- `INetworkDiagnosticsService` 返回本机实际探测的 TCP 端点、耗时及失败或取消结果。Session 按所选路径报告实际的代理握手、Host Key 与认证阶段，Application 按尝试汇总。
 
 Network 端口只返回路径描述和诊断结果，不创建 SSH client、SFTP channel 或 Transfer worker。
 
@@ -73,7 +73,7 @@ Transfer 运行时对象不通过端口暴露给 UI。Transfer 端口不得包�
 
 ## 7. 导入导出端口
 
-- `IImportExportService`：导入导出 profile、settings、port forward profiles、network inventory、command snippets 和其他非敏感配置。
+- `IImportExportService` 提供非敏感配置区段的读取、解析及写入合同。Application 负责全包预检、逐项处置、提交前复核及汇总结果。
 
 导出默认不得包含 secret material。如未来支持敏感数据导出，必须使用显式加密和用户确认。
 

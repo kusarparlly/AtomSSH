@@ -145,7 +145,8 @@ public sealed class InfrastructureModuleTests : IDisposable
         var store = new LocalCredentialStore(directory);
         var credentialRef = CredentialRef.New();
         var metadata = new CredentialMetadata(credentialRef, CredentialKind.PrivateKeyWithPassphrase, "prod-key");
-        const string privateKey = "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----";
+        const string privateKeyBody = "VGhpcyBpcyBhIHByaXZhdGUga2V5IHRlc3QgZml4dHVyZQ==";
+        const string privateKey = $"-----BEGIN PRIVATE KEY-----\n{privateKeyBody}\n-----END PRIVATE KEY-----";
 
         var save = await store.SaveAsync(
             metadata,
@@ -160,9 +161,9 @@ public sealed class InfrastructureModuleTests : IDisposable
         var material = Assert.IsType<PrivateKeyCredentialMaterial>(resolve.Value!.Material);
         Assert.Equal(privateKey, material.PrivateKeyPem);
         Assert.Equal("key-passphrase", material.Passphrase);
-        Assert.DoesNotContain("abc", metadataJson);
+        Assert.DoesNotContain(privateKeyBody, metadataJson);
         Assert.DoesNotContain("key-passphrase", metadataJson);
-        Assert.DoesNotContain("abc", secretJson);
+        Assert.DoesNotContain(privateKeyBody, secretJson);
         Assert.DoesNotContain("key-passphrase", secretJson);
     }
 
