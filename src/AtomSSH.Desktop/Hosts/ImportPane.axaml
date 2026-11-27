@@ -1,0 +1,9 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="using:AtomUI.Desktop.Controls" x:Class="AtomSSH.Desktop.Hosts.ImportPane">
+ <Grid Margin="24" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10"><TextBlock Text="{DynamicResource ImportExport}" Classes="heading"/>
+ <WrapPanel Grid.Row="1"><ui:Button Content="{DynamicResource ImportConfig}" Click="Config"/><ui:Button Content="{DynamicResource ImportKnownHosts}" Click="KnownHosts"/>
+ <ui:Button Content="{DynamicResource ImportPackage}" Click="Package"/><ui:Button Content="{DynamicResource ExportPackage}" Click="Export"/></WrapPanel>
+ <StackPanel Grid.Row="2" Spacing="5"><TextBlock Text="{DynamicResource Credential}"/><ui:ComboBox Name="Credential"/>
+ <ui:CheckBox Name="Overwrite" IsVisible="False" Content="{DynamicResource OverwriteExisting}"/></StackPanel>
+ <ui:ScrollViewer Grid.Row="3"><StackPanel Name="Rows" Spacing="6"/></ui:ScrollViewer>
+ <StackPanel Grid.Row="4"><TextBlock Name="Feedback" TextWrapping="Wrap"/><WrapPanel><ui:Button Content="{DynamicResource ImportSelected}" Click="Commit"/>
+ <ui:Button Content="{DynamicResource Cancel}" Click="Cancel"/></WrapPanel></StackPanel></Grid></UserControl>

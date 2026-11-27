@@ -10,10 +10,13 @@ namespace AtomSSH.Application.Profiles;
 
 public sealed class ProfileAppService
 {
+    private readonly ProfileReferenceCoordinator _references;
+    private readonly IProfileGroupRepository? _groups;
+    private readonly AtomSSH.Core.Monitoring.IMonitorPanelStore? _monitor;
+    private readonly INetworkInventoryStore? _inventory;
     private readonly ISshProfileRepository _profiles;
-    private readonly ISshSessionRuntime? _sessions;
+    private readonly ICredentialStore? _credentials;
     private readonly IPortForwardProfileRepository? _portForwardProfiles;
-    private readonly IPortForwardRuntime? _portForwardRuntime;
     private readonly ITransferTaskStore? _transferTasks;
     private readonly ITransferStateStore? _transferStates;
 
@@ -23,12 +26,17 @@ public sealed class ProfileAppService
         IPortForwardProfileRepository? portForwardProfiles = null,
         IPortForwardRuntime? portForwardRuntime = null,
         ITransferTaskStore? transferTasks = null,
-        ITransferStateStore? transferStates = null)
+        ITransferStateStore? transferStates = null,
+        ICredentialStore? credentials = null,
+        ISftpBrowser? sftp = null, IProfileGroupRepository? groups = null, AtomSSH.Core.Monitoring.IMonitorPanelStore? monitor = null,
+        INetworkInventoryStore? inventory = null,
+        ProfileReferenceCoordinator? references = null)
     {
+        (_groups, _monitor, _inventory) = (groups, monitor, inventory);
+        _references = references ?? new(sessions: sessions, browsers: sftp, forwards: portForwardRuntime);
         _profiles = profiles;
-        _sessions = sessions;
+        _credentials = credentials;
         _portForwardProfiles = portForwardProfiles;
-        _portForwardRuntime = portForwardRuntime;
         _transferTasks = transferTasks;
         _transferStates = transferStates;
     }
@@ -45,81 +53,18 @@ public sealed class ProfileAppService
 
     public async Task<OperationResult> SaveAsync(SshProfile profile, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(profile.Name))
+        var validation = ProfileValidation.Validate(profile);
+        if (!validation.Succeeded)
+            return validation;
+
+        var admission = profile.JumpHostProfileId is { } jump
+            ? _references.BeginUse((jump, new ProfileReference(ProfileReferenceKind.JumpHost, profile.Id.Value, profile.Name)))
+            : null;
+        if (admission is { Succeeded: false }) return OperationResult.Failure(admission.Error!);
+        using var pending = admission?.Value;
+        if (profile.JumpHostProfileId is { } jumpId)
         {
-            return OperationResult.Failure(new SshError(
-                SshErrorKind.Validation,
-                "SSH profile name is required."));
-        }
-
-        if (string.IsNullOrWhiteSpace(profile.Endpoint.Host.Value))
-        {
-            return OperationResult.Failure(new SshError(
-                SshErrorKind.Validation,
-                "SSH profile host is required."));
-        }
-
-        if (profile.Endpoint.Port <= 0 || profile.Endpoint.Port > 65535)
-        {
-            return OperationResult.Failure(new SshError(
-                SshErrorKind.Validation,
-                "SSH profile port must be between 1 and 65535.",
-                profile.Endpoint.Port.ToString()));
-        }
-
-        if (string.IsNullOrWhiteSpace(profile.UserName))
-        {
-            return OperationResult.Failure(new SshError(
-                SshErrorKind.Validation,
-                "SSH profile user name is required."));
-        }
-
-        if (profile.AuthMethod == SshAuthMethod.Agent)
-        {
-            return OperationResult.Failure(new SshError(
-                SshErrorKind.Validation,
-                "SSH agent authentication is reserved but not enabled in this release."));
-        }
-
-        if (profile.AuthMethod is SshAuthMethod.Password
-            or SshAuthMethod.PrivateKey
-            or SshAuthMethod.PrivateKeyWithPassphrase
-            or SshAuthMethod.KeyboardInteractive
-            && profile.CredentialRef is null)
-        {
-            return OperationResult.Failure(new SshError(
-                SshErrorKind.Validation,
-                "SSH profile credential reference is required for the selected authentication method."));
-        }
-
-        if (profile.TerminalProfile is not null)
-        {
-            if (profile.TerminalProfile.FontSize <= 0)
-            {
-                return OperationResult.Failure(new SshError(
-                    SshErrorKind.Validation,
-                    "Terminal font size must be greater than zero."));
-            }
-
-            if (profile.TerminalProfile.InitialSize.Columns <= 0 || profile.TerminalProfile.InitialSize.Rows <= 0)
-            {
-                return OperationResult.Failure(new SshError(
-                    SshErrorKind.Validation,
-                    "Terminal initial size must be greater than zero."));
-            }
-        }
-
-        if (profile.JumpHostProfileId is not null)
-        {
-            if (profile.JumpHostProfileId.Value == profile.Id)
-            {
-                return OperationResult.Failure(new SshError(
-                    SshErrorKind.Validation,
-                    "SSH profile cannot use itself as a jump host.",
-                    profile.Id.Value.ToString()));
-            }
-
-            var jumpHost = await _profiles.GetAsync(profile.JumpHostProfileId.Value, cancellationToken)
+            var jumpHost = await _profiles.GetAsync(jumpId, cancellationToken)
                 .ConfigureAwait(false);
             if (!jumpHost.Succeeded)
             {
@@ -131,15 +76,28 @@ public sealed class ProfileAppService
                 return OperationResult.Failure(new SshError(
                     SshErrorKind.Validation,
                     "SSH profile jump host was not found.",
-                    profile.JumpHostProfileId.Value.Value.ToString()));
+                    jumpId.Value.ToString()));
             }
         }
+
+        if (_credentials is null)
+            return OperationResult.Failure(new SshError(SshErrorKind.Configuration, "Credential catalog is unavailable."));
+
+        var credentials = await _credentials.ListAsync(cancellationToken).ConfigureAwait(false);
+        if (!credentials.Succeeded)
+            return OperationResult.Failure(credentials.Error!);
+        var credential = credentials.Value!.FirstOrDefault(item => item.Ref == profile.CredentialRef);
+        if (credential is null || !ProfileValidation.Accepts(profile.AuthMethod, credential.Kind))
+            return ProfileValidation.Invalid(nameof(profile.CredentialRef), "Select an existing credential matching the authentication method.");
 
         return await _profiles.SaveAsync(profile, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<OperationResult> DeleteAsync(SshProfileId id, CancellationToken cancellationToken)
     {
+        var reservation = _references.BeginDelete(id);
+        if (!reservation.Succeeded) return OperationResult.Failure(reservation.Error!);
+        using var lease = reservation.Value;
         var referenceCheck = await EnsureProfileIsNotReferencedAsync(id, cancellationToken).ConfigureAwait(false);
         if (!referenceCheck.Succeeded)
         {
@@ -149,128 +107,142 @@ public sealed class ProfileAppService
         return await _profiles.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<OperationResult> EnsureProfileIsNotReferencedAsync(
-        SshProfileId id,
-        CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<SshProfileId, OperationResult>> DeleteConfirmedAsync(
+        IReadOnlyCollection<SshProfileId> confirmed, CancellationToken token)
     {
-        var profiles = await _profiles.ListAsync(cancellationToken).ConfigureAwait(false);
-        if (!profiles.Succeeded)
-        {
-            return OperationResult.Failure(profiles.Error!);
-        }
-
-        if (profiles.Value!.Any(profile => profile.JumpHostProfileId == id))
-        {
-            return Referenced("SSH profile is used as a jump host by another profile.", id);
-        }
-
-        if (_sessions is not null)
-        {
-            var sessions = await _sessions.ListSnapshotsAsync(cancellationToken).ConfigureAwait(false);
-            if (!sessions.Succeeded)
-            {
-                return OperationResult.Failure(sessions.Error!);
-            }
-
-            if (sessions.Value!.Any(session => session.ProfileId == id && session.State is not SshSessionState.Disconnected))
-            {
-                return Referenced("SSH profile has active sessions.", id);
-            }
-        }
-
-        if (_portForwardProfiles is not null)
-        {
-            var forwards = await _portForwardProfiles.ListAsync(cancellationToken).ConfigureAwait(false);
-            if (!forwards.Succeeded)
-            {
-                return OperationResult.Failure(forwards.Error!);
-            }
-
-            if (forwards.Value!.Any(forward => forward.ProfileId == id))
-            {
-                return Referenced("SSH profile is used by port forwarding profiles.", id);
-            }
-        }
-
-        if (_portForwardRuntime is not null)
-        {
-            var statuses = await _portForwardRuntime.ListAsync(cancellationToken).ConfigureAwait(false);
-            if (!statuses.Succeeded)
-            {
-                return OperationResult.Failure(statuses.Error!);
-            }
-
-            if (statuses.Value!.Any(status => status.ProfileId == id && status.State is PortForwardState.Starting or PortForwardState.Running))
-            {
-                return Referenced("SSH profile has active port forwarding instances.", id);
-            }
-        }
-
-        if (_transferTasks is not null)
-        {
-            var sftpTasks = await _transferTasks.ListSftpAsync(cancellationToken).ConfigureAwait(false);
-            if (!sftpTasks.Succeeded)
-            {
-                return OperationResult.Failure(sftpTasks.Error!);
-            }
-
-            var remoteCopyTasks = await _transferTasks.ListRemoteCopyAsync(cancellationToken).ConfigureAwait(false);
-            if (!remoteCopyTasks.Succeeded)
-            {
-                return OperationResult.Failure(remoteCopyTasks.Error!);
-            }
-
-            var activeTaskIds = await GetActiveTransferTaskIdsAsync(cancellationToken).ConfigureAwait(false);
-            if (!activeTaskIds.Succeeded)
-            {
-                return OperationResult.Failure(activeTaskIds.Error!);
-            }
-
-            if (sftpTasks.Value!.Any(task => task.ProfileId == id && IsTransferBlocking(task.Id, task.Status, activeTaskIds.Value!))
-                || remoteCopyTasks.Value!.Any(task =>
-                    (task.SourceProfileId == id || task.TargetProfileId == id)
-                    && IsTransferBlocking(task.Id, task.Status, activeTaskIds.Value!)))
-            {
-                return Referenced("SSH profile is used by unfinished transfer tasks.", id);
-            }
-        }
-
-        return OperationResult.Success();
+        var ids = confirmed.Distinct().ToArray();
+        var results = new Dictionary<SshProfileId, OperationResult>();
+        foreach (var id in ids)
+            results.Add(id, await DeleteAsync(id, token).ConfigureAwait(false));
+        return results;
     }
 
-    private async Task<OperationResult<HashSet<TransferTaskId>>> GetActiveTransferTaskIdsAsync(CancellationToken cancellationToken)
+    public async Task<OperationResult<List<SshProfileGroup>>> GroupsAsync(CancellationToken token)
+    {
+        if (_groups is not null) return await _groups.ListAsync(token).ConfigureAwait(false);
+        var profiles = await _profiles.ListAsync(token).ConfigureAwait(false);
+        if (!profiles.Succeeded) return OperationResult<List<SshProfileGroup>>.Failure(profiles.Error!);
+        return OperationResult<List<SshProfileGroup>>.Success(profiles.Value!.Select(p => p.Group).OfType<SshProfileGroup>()
+            .DistinctBy(g => g.Name, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Name).ToList());
+    }
+    public Task<OperationResult> ChangeGroupAsync(SshProfileGroup group, bool delete, CancellationToken token)
+    {
+        if (_groups is null) return GroupStoreUnavailable();
+        return delete ? _groups.RemoveAsync(group, token) : _groups.SaveAsync(group, token);
+    }
+
+    public Task<OperationResult> RenameGroupAsync(SshProfileGroup group, string name, CancellationToken token) =>
+        _groups?.RenameAsync(group, name, token) ?? GroupStoreUnavailable();
+
+    private static Task<OperationResult> GroupStoreUnavailable() =>
+        Task.FromResult(OperationResult.Failure(new(SshErrorKind.Configuration, "Group store unavailable.")));
+
+    public async Task<OperationResult> EnsureProfileIsNotReferencedAsync(SshProfileId id, CancellationToken token)
+    {
+        var result = await ReviewDeletionAsync([id], token).ConfigureAwait(false);
+        if (!result.Succeeded) return OperationResult.Failure(result.Error!);
+        var review = result.Value![0];
+        return review.CanDelete ? OperationResult.Success() : OperationResult.Failure(new SshError(
+            SshErrorKind.Validation, review.Exists ? "SSH profile is still referenced." : "SSH profile no longer exists.")
+            { DeletionReview = review });
+    }
+
+    public async Task<OperationResult<IReadOnlyList<ProfileDeletionReview>>> ReviewDeletionAsync(
+        IReadOnlyCollection<SshProfileId> selection, CancellationToken token)
+    {
+        var ids = selection.Distinct().ToArray();
+        var references = ids.ToDictionary(id => id, _ => new List<ProfileReference>());
+        var runtime = await _references.SnapshotAsync(ids, token).ConfigureAwait(false);
+        if (!runtime.Succeeded) return Failure(runtime.Error!);
+        foreach (var entry in runtime.Value!)
+            if (references.TryGetValue(entry.Host, out var list)) list.Add(entry.Reference);
+        void Add(SshProfileId profile, ProfileReferenceKind kind, Guid owner, string? name = null)
+        {
+            if (references.TryGetValue(profile, out var list)) list.Add(new(kind, owner, name));
+        }
+
+        var profiles = await _profiles.ListAsync(token).ConfigureAwait(false);
+        if (!profiles.Succeeded) return Failure(profiles.Error!);
+        var existing = profiles.Value!.Select(profile => profile.Id).ToHashSet();
+        foreach (var profile in profiles.Value!)
+            if (profile.JumpHostProfileId is { } jump) Add(jump, ProfileReferenceKind.JumpHost, profile.Id.Value, profile.Name);
+
+        if (_monitor != null)
+        {
+            var panels = await _monitor.ReadAsync(token).ConfigureAwait(false);
+            if (!panels.Succeeded) return Failure(panels.Error!);
+            foreach (var panel in panels.Value!)
+                foreach (var id in ids.Where(id => panel.Hosts.ContainsKey(id.Value)))
+                    Add(id, ProfileReferenceKind.MonitorPanel, panel.Id, panel.Name);
+        }
+        if (_inventory != null)
+        {
+            var spaces = await _inventory.ListSpacesAsync(token).ConfigureAwait(false);
+            if (!spaces.Succeeded) return Failure(spaces.Error!);
+            foreach (var space in spaces.Value!)
+            {
+                var nodes = await _inventory.ListNodesAsync(space.Id, token).ConfigureAwait(false);
+                if (!nodes.Succeeded) return Failure(nodes.Error!);
+                foreach (var node in nodes.Value!)
+                    if (node.ProfileId is { } id) Add(id, ProfileReferenceKind.NetworkNode, node.Id.Value, node.Name);
+            }
+        }
+        if (_portForwardProfiles != null)
+        {
+            var rules = await _portForwardProfiles.ListAsync(token).ConfigureAwait(false);
+            if (!rules.Succeeded) return Failure(rules.Error!);
+            foreach (var rule in rules.Value!) Add(rule.ProfileId, ProfileReferenceKind.ForwardRule, rule.Id, rule.Name);
+        }
+        if (_transferTasks != null)
+        {
+            var sftp = await _transferTasks.ListSftpAsync(token).ConfigureAwait(false);
+            if (!sftp.Succeeded) return Failure(sftp.Error!);
+            var copies = await _transferTasks.ListRemoteCopyAsync(token).ConfigureAwait(false);
+            if (!copies.Succeeded) return Failure(copies.Error!);
+            var states = await GetTransferStatusesAsync(token).ConfigureAwait(false);
+            if (!states.Succeeded) return Failure(states.Error!);
+            foreach (var task in sftp.Value!)
+                if (IsTransferBlocking(task.Id, task.Status, states.Value!))
+                    Add(task.ProfileId, task.Direction == TransferDirection.Upload ? ProfileReferenceKind.Upload : ProfileReferenceKind.Download,
+                        task.Id.Value, task.RemotePath.Value);
+            foreach (var task in copies.Value!)
+            {
+                if (!IsTransferBlocking(task.Id, task.Status, states.Value!)) continue;
+                Add(task.SourceProfileId, ProfileReferenceKind.CopySource, task.Id.Value, task.SourcePath.Value);
+                Add(task.TargetProfileId, ProfileReferenceKind.CopyTarget, task.Id.Value, task.TargetPath.Value);
+            }
+        }
+        return OperationResult<IReadOnlyList<ProfileDeletionReview>>.Success(ids.Select(id =>
+            new ProfileDeletionReview(id, existing.Contains(id), references[id].DistinctBy(reference => (reference.Kind, reference.Id)).ToArray())).ToArray());
+
+        static OperationResult<IReadOnlyList<ProfileDeletionReview>> Failure(SshError error) =>
+            OperationResult<IReadOnlyList<ProfileDeletionReview>>.Failure(error);
+    }
+
+    private async Task<OperationResult<Dictionary<TransferTaskId, TransferStatus>>> GetTransferStatusesAsync(CancellationToken cancellationToken)
     {
         if (_transferStates is null)
         {
-            return OperationResult<HashSet<TransferTaskId>>.Success([]);
+            return OperationResult<Dictionary<TransferTaskId, TransferStatus>>.Success([]);
         }
 
         var states = await _transferStates.ListAsync(cancellationToken).ConfigureAwait(false);
         if (!states.Succeeded)
         {
-            return OperationResult<HashSet<TransferTaskId>>.Failure(states.Error!);
+            return OperationResult<Dictionary<TransferTaskId, TransferStatus>>.Failure(states.Error!);
         }
 
-        return OperationResult<HashSet<TransferTaskId>>.Success(states.Value!
-            .Where(progress => progress.Status is TransferStatus.Pending or TransferStatus.Running or TransferStatus.Interrupted)
-            .Select(progress => progress.TaskId)
-            .ToHashSet());
+        return OperationResult<Dictionary<TransferTaskId, TransferStatus>>.Success(states.Value!
+            .ToDictionary(progress => progress.TaskId, progress => progress.Status));
     }
 
     private static bool IsTransferBlocking(
         TransferTaskId taskId,
         TransferStatus taskStatus,
-        HashSet<TransferTaskId> activeTaskIds)
+        Dictionary<TransferTaskId, TransferStatus> statesById)
     {
-        return taskStatus is TransferStatus.Pending or TransferStatus.Running or TransferStatus.Interrupted
-            || activeTaskIds.Contains(taskId);
+        var current = statesById.GetValueOrDefault(taskId, taskStatus);
+        return current is TransferStatus.Pending or TransferStatus.Running or TransferStatus.Paused or TransferStatus.Interrupted;
     }
 
-    private static OperationResult Referenced(string message, SshProfileId id)
-    {
-        return OperationResult.Failure(new SshError(
-            SshErrorKind.Validation,
-            message,
-            id.Value.ToString()));
-    }
 }

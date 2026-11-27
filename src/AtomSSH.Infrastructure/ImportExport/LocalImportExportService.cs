@@ -121,6 +121,12 @@ public sealed class LocalImportExportService : IImportExportService
             }
 
             var existingIds = existingProfiles.Value!.Select(profile => profile.Id).ToHashSet();
+            foreach (var profile in profiles.Value)
+            {
+                var validation = ProfileValidation.Validate(profile);
+                if (!validation.Succeeded)
+                    return OperationResult<IReadOnlyList<ImportConflict>>.Failure(validation.Error!);
+            }
             conflicts.AddRange(profiles.Value
                 .Where(profile => existingIds.Contains(profile.Id))
                 .Select(profile => new ImportConflict(
@@ -251,14 +257,8 @@ public sealed class LocalImportExportService : IImportExportService
 
         if (profiles.Value is not null)
         {
-            foreach (var profile in profiles.Value)
-            {
-                var save = await _profiles.SaveAsync(profile, cancellationToken).ConfigureAwait(false);
-                if (!save.Succeeded)
-                {
-                    return OperationResult<ImportResult>.Failure(save.Error!);
-                }
-            }
+            var save = await _profiles.SaveManyAsync(profiles.Value, cancellationToken).ConfigureAwait(false);
+            if (!save.Succeeded) return OperationResult<ImportResult>.Failure(save.Error!);
 
             importedSections++;
         }

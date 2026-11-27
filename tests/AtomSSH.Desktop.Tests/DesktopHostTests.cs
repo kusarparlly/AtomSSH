@@ -86,16 +86,11 @@ public sealed class DesktopHostTests : IDisposable
         });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DesktopEntryPointUsesGeneratedModuleCatalog(bool corruptSettings)
+    [Fact]
+    public async Task DesktopEntryPointRejectsCorruptSettingsBeforeOpeningWindow()
     {
         var dataPath = _directory.CreateSubdirectory("data").FullName;
-        if (corruptSettings)
-        {
-            await File.WriteAllTextAsync(Path.Combine(dataPath, "settings.json"), InvalidSettings);
-        }
+        await File.WriteAllTextAsync(Path.Combine(dataPath, "settings.json"), InvalidSettings);
 
         var startInfo = new ProcessStartInfo
         {
@@ -131,20 +126,59 @@ public sealed class DesktopHostTests : IDisposable
         var standardOutput = await output;
         var standardError = await error;
         Assert.True(Directory.Exists(Path.Combine(dataPath, "logs")));
-        if (corruptSettings)
-        {
-            Assert.Equal(1, process.ExitCode);
-            Assert.Contains("AtomSSH could not load its settings.", standardError);
-            Assert.DoesNotContain(dataPath, standardError + standardOutput);
-            Assert.DoesNotContain(InvalidSettings, standardError + standardOutput);
-        }
-        else
-        {
-            Assert.True(process.ExitCode == 0, standardError);
-        }
+        Assert.Equal(1, process.ExitCode);
+        Assert.Contains("AtomSSH could not load its settings.", standardError);
+        Assert.DoesNotContain(dataPath, standardError + standardOutput);
+        Assert.DoesNotContain(InvalidSettings, standardError + standardOutput);
     }
 
     public void Dispose() => _directory.Delete(recursive: true);
+
+    [NativeWindowsFact]
+    public async Task ClosingMainWindowStopsHostBeforeDispatcherExits()
+    {
+        var published = Environment.GetEnvironmentVariable("ATOMSSH_PUBLISHED_WINDOWS_LAUNCHER");
+        var start = new ProcessStartInfo(published ?? Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = _directory.FullName
+        };
+        if (published is null) start.ArgumentList.Add(typeof(Program).Assembly.Location);
+        start.ArgumentList.Add($"--AtomSSH:DataDirectory={_directory.FullName}");
+        using var process = Process.Start(start)!;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        try
+        {
+            while (!process.HasExited && process.MainWindowHandle == IntPtr.Zero)
+            {
+                await Task.Delay(80, deadline.Token);
+                process.Refresh();
+            }
+            Assert.False(process.HasExited);
+            Assert.Equal("AtomSSH", process.MainWindowTitle);
+            Assert.True(process.CloseMainWindow());
+            await process.WaitForExitAsync(deadline.Token);
+            Assert.Equal(0, process.ExitCode);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+        }
+    }
+
+    private sealed class NativeWindowsFactAttribute : FactAttribute
+    {
+        public NativeWindowsFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("ATOMSSH_NATIVE_UI_TEST") != "1")
+                Skip = "Requires an interactive Windows desktop and ATOMSSH_NATIVE_UI_TEST=1.";
+        }
+    }
 
     private static IApplicationHostBuilder CreateTestHostBuilder(string dataPath)
     {

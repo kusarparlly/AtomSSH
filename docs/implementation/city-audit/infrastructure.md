@@ -16,27 +16,34 @@ JSON 仓储、known hosts、导入导出、配置目录及凭据保护继续实�
 
 ## 跨平台安全存储
 
-当前凭据保护实现为 Windows DPAPI，其他平台返回配置错误。跨平台发布条件见 [Desktop 平台验收](desktop.md#跨平台验收)。 [DPAPI 实现](../../../src/AtomSSH.Infrastructure/Credentials/WindowsDpapiSecretProtector.cs) · [技术选型](../../architecture/technology-selection.md)
+**首批施工记录（2026-11-24）。** 新凭据正文采用 AtomSSH 的 AES-256-GCM 封装，凭据 ID 和材料类型参与认证。系统安全存储仅保管随机保险库密钥。Windows 已自动验证密文保存、重开取用、旧 DPAPI 记录按原引用迁移，以及篡改记录身份后取用失败。macOS Keychain 和 Linux Secret Service 的系统适配已接入，仍需在对应平台验收。[保险库加解密](../../../src/AtomSSH.Infrastructure/Credentials/VaultSecretProtector.cs) · [旧格式迁移测试](../../../tests/AtomSSH.Infrastructure.Tests/CredentialMigrationTests.cs)
+
+首版三端使用各自的用户应用数据目录。现有目录解析通常落在 Windows 的 `%APPDATA%\AtomSSH`、macOS 的 `~/Library/Application Support/AtomSSH`、Linux 的 `$XDG_CONFIG_HOME/AtomSSH`（默认 `~/.config/AtomSSH`）。新凭据由 AtomSSH 以 AES-GCM 加密。在默认模式下，数据密钥由当前用户的系统安全存储保护。Windows 旧版 DPAPI 凭据在成功取用后迁移。Windows 和 Ubuntu 的存储、重启取用及重建已有原生测试结果，macOS 仍待原生验收。[目录解析](../../../src/AtomSSH.Infrastructure/Configuration/AtomSshDataDirectory.cs) · [保险库实现](../../../src/AtomSSH.Infrastructure/Credentials/VaultSecretProtector.cs) · [验收记录](../city-migration-matrix.md#2026-11-24-首版实施与发布验收)
 
 | AtomSSH 需要补齐 | AtomUI.City 需要补齐 |
 | --- | --- |
-| 如果 macOS 或 Linux 纳入发布范围，在现有凭据端口后实现对应的安全存储适配，并验证失败时保持保护边界。 | |
+| Infrastructure 在现有凭据端口后统一加解密。默认模式由各系统安全存储保管解锁密钥。验收三端保存、重启、取用凭据及系统安全存储不可用时的失败结果。Windows 在原用户身份下读取旧 DPAPI 凭据并迁移，验证原凭据引用仍有效、迁移中断后可恢复。 | |
 
 ## 钥匙串保险库的产品边界
 
-钥匙串设计稿描述主密码、自动锁定、单文件保险库和手动导出加密包。现有实现使用 DPAPI、元数据与密文分文件存储，产品功能文档将敏感数据加密导出延后。City Security 面向应用账号与资源凭据，钥匙串保护方案由 AtomSSH 裁决。 [钥匙串交互说明](../../design/atomssh/06-keychain.html) · [产品范围](../../product/features.md) · [凭据实现](../../../src/AtomSSH.Infrastructure/Credentials/LocalCredentialStore.cs)
+冻结产品清单将主密码保险库列为首版待定。本次确认首版提供可选主密码，默认关闭。启用后，钥匙串锁定期间读取受保护凭据须通过主密码解锁。每把 SSH 私钥自身的口令独立生效。现有仓储分文件保存元数据与密文，完整凭据换机迁移仍属延后范围。 [钥匙串交互说明](../../design/atomssh/06-keychain.html) · [凭据可用性与主机身份](../../product/features.md#凭据可用性与主机身份) · [凭据实现](../../../src/AtomSSH.Infrastructure/Credentials/LocalCredentialStore.cs)
 
 | AtomSSH 需要补齐 | AtomUI.City 需要补齐 |
 | --- | --- |
-| 本机主密码保险库属首版待定。若采用并调整现有保护方式，需验证锁定、解锁、存量 DPAPI 数据升级及失败恢复。通过 `.atomvault` 在设备间完整迁移凭据属于延后范围。 | |
+| Infrastructure 管理解锁状态和敏感材料的读取。启用主密码时，默认连续 15 分钟无用户操作自动锁定，时长可调。Desktop 提供用户操作信号，后台采集和传输不重置计时。验收默认模式重启后可取用、启用后锁定再解锁、锁定后新认证取用受控，以及已认证会话和传输继续运行。 | |
+| 仅在用户明确勾选保存私钥口令时，将口令作为对应私钥的受保护材料加密落盘。默认按次输入的口令随本次认证材料释放。 | |
+| 钥匙串重建由用户明确确认，提交后清除旧库凭据并初始化空库。验收取消时旧库保持原状，重建后主机档案与已知主机指纹仍可查，原档案可重新绑定凭据。[钥匙串产品约定](../../product/features.md#信任和钥匙串交互) | |
+
+2026-11-26 已验证登录时勾选保存口令的持久化边界。仓储在同一把跨实例写锁内核对原凭据引用、种类和材料，一次替换密文及口令可用标记。模拟写入失败后原密文逐字节相同，另一实例仍读到「需输入口令」。重复保存相同口令保持密文不变。另一实例替换或删除私钥后，旧登录尝试不能覆盖新钥匙或重新创建条目。[仓储实现](../../../src/AtomSSH.Infrastructure/Credentials/LocalCredentialStore.cs) · [双实例与写入失败回归](../../../tests/AtomSSH.Desktop.Tests/ReleaseWorkflowTests.cs)
 
 ## 导入预览、校验与部分提交
 
-导入实现先预览冲突，再按配置区段逐项写仓储。设置区段在提交时才读取，后续区段解析或保存失败会直接返回，先前的写入已经生效。提交路径直接调用仓储，GUI 需要知道哪些数据已提交并刷新对应投影。主机库的 OpenSSH、PuTTY 等导入范围也需与产品功能文档定案。 [导入实现](../../../src/AtomSSH.Infrastructure/ImportExport/LocalImportExportService.cs) · [导入结果](../../../src/AtomSSH.Core/ImportExport/ImportExportModels.cs) · [主机库交互说明](../../design/atomssh/02-host-manager.html) · [产品范围](../../product/features.md)
+导入实现先预览冲突，再按配置区段逐项写仓储。设置区段在提交时才读取，后续区段解析或保存失败会直接返回，先前的写入已经生效。提交路径直接调用仓储，GUI 需要知道哪些数据已提交并刷新对应投影。首版外部导入支持 OpenSSH 配置和已知主机记录，PuTTY、CSV 和粘贴 SSH 命令导入暂缓。[导入实现](../../../src/AtomSSH.Infrastructure/ImportExport/LocalImportExportService.cs) · [导入结果](../../../src/AtomSSH.Core/ImportExport/ImportExportModels.cs) · [主机库交互说明](../../design/atomssh/02-host-manager.html) · [外部格式范围](../../product/features.md#兼容格式与导入结果)
 
 | AtomSSH 需要补齐 | AtomUI.City 需要补齐 |
 | --- | --- |
 | Application 编排全包预检、逐项冲突选择及提交前复核。Infrastructure 按稳定 ID 保存网络空间、跳板、规则和片段，普通配置包保留配置引用。按确认对象读写并回报逐项提交结果。页面按结果刷新，重试仅处理未完成项。验收覆盖缺失凭据、损坏设置区段、第二个仓储写入失败及用户取消。[已确认的导入职责](../../modules/core/responsibilities.md#24-普通配置包的导入预检与部分写入) | |
+| 将 `~/.ssh/config` 解析为待导入主机档案，将 `known_hosts` 解析为对应端点的待导入指纹。预览标明新增主机及指纹冲突。确认前保留原档案和信任记录，按用户确认的项目写入各自仓储。 | |
 
 ## 配置错误的诊断脱敏
 
@@ -64,7 +71,9 @@ JSON 仓储把完整文件路径与异常消息放入 `SshError.Detail`。部分
 
 | AtomSSH 需要补齐 | AtomUI.City 需要补齐 |
 | --- | --- |
-| 按新档案 ID 保存副本，原档案保留已有引用。只删除 Application 复核通过的档案并回报实际提交结果。持久化稳定组 ID 并兼容旧组名。空组重开仍存在。若采纳分组树，验证删除父组期间写失败仍能读回一致的成员和层级。读取设置时区分初次无文件、可迁移数据、损坏及未知版本。 |  |
+| 按新档案 ID 保存副本，原档案保留已有引用。只删除 Application 复核通过的档案并回报实际提交结果。持久化稳定组 ID 并兼容旧组名。空组重开仍存在。读取设置时区分初次无文件、可迁移数据、损坏及未知版本。 |  |
+| 按主机档案持久化最近连接的摘要，记录开始时间、持续时长及最终结果。验证重启后查询仍归属原档案，记录内容限于摘要，排除终端输入和输出。 | |
+| 按稳定 ID 保存前置代理配置，各主机档案只保存引用。验收重启后 A、B 仍引用同一条代理，编辑保存一次即可为两台主机的新连接提供更新后的配置。[前置代理范围](network.md#前置代理与跳板路径组合) | |
 
 ### 并行确认同一服务器指纹
 
@@ -73,6 +82,8 @@ JsonHostKeyTrustStore 提供 FindAsync 和 SaveAsync。读取到提示用户之�
 | AtomSSH 需要补齐 | AtomUI.City 需要补齐 |
 | --- | --- |
 | 持久化提交时在同一次更新内核对主机名、端口及原记录。两个提示基于 F1，先提交 F2 后第二次按旧依据写 F3 必须返回冲突，取消确认后重启仍读到 F2。 |  |
+
+2026-11-26 已验证两个仓库实例同时确认同一端点。文件写入锁内核对用户见到的原记录，提交成功返回实际保存的记录，冲突方收到包含最新记录的比对结果。重新开库后读取到先成功提交的指纹。[持久化回归](../../../tests/AtomSSH.Infrastructure.Tests/InfrastructureModuleTests.cs)
 
 ### 任务描述、历史与写入失败后的恢复
 
@@ -102,3 +113,17 @@ JsonHostKeyTrustStore 提供 FindAsync 和 SaveAsync。读取到提示用户之�
 | [决议 8](../../modules/core/responsibilities.md#8-登录凭据的引用与单次认证使用期限)、[决议 20](../../modules/core/responsibilities.md#20-主机详情中的本地登录凭据可用性) | [受保护材料与可展示的摘要](#凭据跨文件保存与删除) |
 | [决议 12](../../modules/core/responsibilities.md#12-sftp-传输队列的任务受理与逐任务取消)、[决议 14](../../modules/core/responsibilities.md#14-传输任务的当前状态与主机删除保护)、[决议 17](../../modules/core/responsibilities.md#17-传输中断后的手动重试与交付核实) | [任务受理和已确认的执行结果](#任务描述历史与写入失败后的恢复) |
 | [决议 25](../../modules/core/responsibilities.md#25-linux-主机监控的采集授权与告警) | [只持久化面板及配置](#面板配置与运行内采样的分界) |
+
+## 2026-11-26 主机删除与引用
+
+同一数据目录的实例使用限当前系统用户访问的本机命名管道查询引用。实例在受理相关操作时登记，由操作系统文件句柄标识其存活状态。每个正在删除的主机另持独占文件锁。目录中的标记文件为空，活动引用按请求从所属进程读取。其他实例退出后系统释放句柄，下次查询可清理失效登记。存活实例应答超时会阻止删除。监控配置在写锁内替换或移除指定面板；网络节点在库存写锁内确认所属空间仍存在。[本机实例实现](../../../src/AtomSSH.Infrastructure/Profiles/LocalProfileReferencePeers.cs) · [面板仓储](../../../src/AtomSSH.Infrastructure/Monitoring/JsonMonitorPanelStore.cs) · [网络库存](../../../src/AtomSSH.Infrastructure/NetworkInventory/JsonNetworkInventoryStore.cs)
+
+主机档案、代理资产和主机的前置代理绑定同存于第二版 `profiles.json`。本机各写入进程在同一文件锁内读取最新内容，通过替换文件提交。旧版分开的 `profiles.json` 和 `proxies.json` 可直接读取，第一次成功写入时升级。迁移保留其他主机使用的绑定，清理已不存在主机的旧绑定。发现无法读取的数据或未知版本会返回配置错误。两个独立子进程用例分别在等待写锁时及收到提交回执后终止写入进程，重新打开仓储核对目标主机、共享代理及两份绑定。[存储格式与迁移](../../../src/AtomSSH.Infrastructure/Profiles/JsonHostCatalog.cs) · [旧格式与写入故障](../../../tests/AtomSSH.Infrastructure.Tests/InfrastructureModuleTests.cs) · [进程终止回归](../../../tests/AtomSSH.Infrastructure.Tests/HostCatalogCrashTests.cs)
+
+主机仓储在同一 JSON 写锁内校验跳板引用并写入档案。整批导入同时校验该批主机，允许依赖档案出现在跳板前。两个仓储实例同时建引用和删跳板时，回归验证最终文件中每条跳板引用都可解析。[仓储](../../../src/AtomSSH.Infrastructure/Profiles/JsonSshProfileRepository.cs) · [并发回归](../../../tests/AtomSSH.Infrastructure.Tests/InfrastructureModuleTests.cs)
+
+## 2026-11-24 首版实施与回归
+
+每个保险库使用独立随机数据密钥，默认由平台安全存储保管。启用主密码后使用带盐 PBKDF2 和 AES-GCM 包裹数据密钥。更改密码、回收旧密钥和确认重建有明确的持久化顺序。主机档案和服务器信任独立保存。
+
+代理和主机引用在一次 JSON 更新中保存。传输状态的比较更新和执行进程的文件租约用于重启恢复与多实例并行。诊断日志写入时间、动作、操作 ID 与错误分类。保存日志目录前检查可写性。[保险库](../../../src/AtomSSH.Infrastructure/Credentials/VaultSecretProtector.cs) · [传输状态](../../../src/AtomSSH.Infrastructure/Transfers/JsonTransferStores.cs) · [本地日志](../../../src/AtomSSH.Infrastructure/Configuration/LocalDiagnosticLog.cs)

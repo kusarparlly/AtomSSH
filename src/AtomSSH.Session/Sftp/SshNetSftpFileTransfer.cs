@@ -8,251 +8,119 @@ using AtomSSH.Session.Errors;
 
 namespace AtomSSH.Session.Sftp;
 
-internal sealed class SshNetSftpFileTransfer : ISftpFileTransfer
+internal sealed class SshNetSftpFileTransfer(SshNetSftpClientFactory factory) : ISftpFileTransfer
 {
-    private readonly SshNetSftpClientFactory _clientFactory;
-
-    public SshNetSftpFileTransfer(SshNetSftpClientFactory clientFactory)
+    public async Task<OperationResult<TransferDelivery>> UploadAsync(SshProfile profile, ConnectionRoute route,
+        LocalPath localPath, RemotePath remotePath, TransferOverwritePolicy policy, CancellationToken token, TransferStreamCopy? copy = null)
     {
-        _clientFactory = clientFactory;
-    }
-
-    public async Task<OperationResult<long>> UploadAsync(
-        SshProfile profile,
-        ConnectionRoute route,
-        LocalPath localPath,
-        RemotePath remotePath,
-        TransferOverwritePolicy overwritePolicy,
-        CancellationToken cancellationToken)
-    {
-        var fileInfo = new FileInfo(localPath.Value);
-        if (!fileInfo.Exists)
-        {
-            return OperationResult<long>.Failure(new SshError(
-                SshErrorKind.Path,
-                "Local file was not found.",
-                localPath.Value));
-        }
-
-        var clientResult = await _clientFactory.CreateConnectedAsync(profile, route, cancellationToken)
-            .ConfigureAwait(false);
-        if (!clientResult.Succeeded || clientResult.Value is null)
-        {
-            return OperationResult<long>.Failure(clientResult.Error!);
-        }
-
-        using var connection = clientResult.Value;
-        var client = connection.Client;
         try
         {
-            var finalRemotePath = overwritePolicy == TransferOverwritePolicy.Rename
-                ? CreateUniqueRemotePath(client.Exists, remotePath.Value)
-                : remotePath.Value;
-            var remoteExists = client.Exists(finalRemotePath);
-            if (remoteExists && overwritePolicy == TransferOverwritePolicy.FailIfExists)
+            await using var input = new FileStream(localPath.Value, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
+            var opened = await OpenWriteAsync(profile, route, remotePath, policy, token).ConfigureAwait(false);
+            if (!opened.Succeeded) return OperationResult<TransferDelivery>.Failure(opened.Error!);
+            await using var output = opened.Value!;
+            if (copy is null) await input.CopyToAsync(output.Stream, token).ConfigureAwait(false);
+            else await copy(input, output.Stream, input.Length, token).ConfigureAwait(false);
+            var bytes = input.Position;
+            var commit = await output.CommitAsync(token).ConfigureAwait(false);
+            return commit.Succeeded
+                ? OperationResult<TransferDelivery>.Success(new TransferDelivery(bytes, commit.Value.Value))
+                : OperationResult<TransferDelivery>.Failure(commit.Error!);
+        }
+        catch (Exception ex) { return OperationResult<TransferDelivery>.Failure(SshNetErrorMapper.Map(ex)); }
+    }
+
+    public async Task<OperationResult<TransferDelivery>> DownloadAsync(SshProfile profile, ConnectionRoute route,
+        RemotePath remotePath, LocalPath localPath, TransferOverwritePolicy policy, CancellationToken token, TransferStreamCopy? copy = null)
+    {
+        string? ownedTemp = null;
+        try
+        {
+            var opened = await OpenReadAsync(profile, route, remotePath, token).ConfigureAwait(false);
+            if (!opened.Succeeded) return OperationResult<TransferDelivery>.Failure(opened.Error!);
+            await using var input = opened.Value!;
+            var destination = Path.GetFullPath(localPath.Value);
+            var directory = Path.GetDirectoryName(destination)!;
+            Directory.CreateDirectory(directory);
+            var temporary = Path.Combine(directory, $".atomssh-{Guid.NewGuid():N}.part");
+            long bytes;
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
             {
-                return OperationResult<long>.Failure(new SshError(
-                    SshErrorKind.Path,
-                    "Remote file already exists.",
-                    finalRemotePath));
+                ownedTemp = temporary;
+                if (copy is null) await input.Stream.CopyToAsync(output, token).ConfigureAwait(false);
+                else await copy(input.Stream, output, input.Length, token).ConfigureAwait(false);
+                await output.FlushAsync(token).ConfigureAwait(false);
+                bytes = output.Length;
             }
-
-            await using var stream = new FileStream(
-                localPath.Value,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 81920,
-                useAsync: true);
-            await using var remoteStream = client.OpenWrite(finalRemotePath);
-            await stream.CopyToAsync(remoteStream, cancellationToken).ConfigureAwait(false);
-            await remoteStream.FlushAsync(cancellationToken).ConfigureAwait(false);
-
-            return OperationResult<long>.Success(fileInfo.Length);
-        }
-        catch (Exception exception)
-        {
-            return OperationResult<long>.Failure(SshNetErrorMapper.Map(exception));
-        }
-    }
-
-    public async Task<OperationResult<long>> DownloadAsync(
-        SshProfile profile,
-        ConnectionRoute route,
-        RemotePath remotePath,
-        LocalPath localPath,
-        TransferOverwritePolicy overwritePolicy,
-        CancellationToken cancellationToken)
-    {
-        if (File.Exists(localPath.Value) && overwritePolicy == TransferOverwritePolicy.FailIfExists)
-        {
-            return OperationResult<long>.Failure(new SshError(
-                SshErrorKind.Path,
-                "Local file already exists.",
-                localPath.Value));
-        }
-
-        var clientResult = await _clientFactory.CreateConnectedAsync(profile, route, cancellationToken)
-            .ConfigureAwait(false);
-        if (!clientResult.Succeeded || clientResult.Value is null)
-        {
-            return OperationResult<long>.Failure(clientResult.Error!);
-        }
-
-        using var connection = clientResult.Value;
-        var client = connection.Client;
-        try
-        {
-            var finalLocalPath = overwritePolicy == TransferOverwritePolicy.Rename
-                ? CreateUniqueLocalPath(localPath.Value)
-                : localPath.Value;
-            var directory = Path.GetDirectoryName(finalLocalPath);
-            if (!string.IsNullOrWhiteSpace(directory))
+            for (int suffix = 0; ; suffix++)
             {
-                Directory.CreateDirectory(directory);
+                token.ThrowIfCancellationRequested();
+                var candidate = suffix == 0 ? destination : Path.Combine(directory, SuffixedName(Path.GetFileName(destination), suffix));
+                try
+                {
+                    File.Move(temporary, candidate, policy == TransferOverwritePolicy.Overwrite);
+                    ownedTemp = null;
+                    return OperationResult<TransferDelivery>.Success(new TransferDelivery(bytes, candidate));
+                }
+                catch (IOException) when (policy == TransferOverwritePolicy.Rename && (File.Exists(candidate) || Directory.Exists(candidate))) { }
             }
-
-            var attributes = client.GetAttributes(remotePath.Value);
-            var mode = overwritePolicy == TransferOverwritePolicy.Overwrite
-                ? FileMode.Create
-                : FileMode.CreateNew;
-            await using var stream = new FileStream(
-                finalLocalPath,
-                mode,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 81920,
-                useAsync: true);
-            await using var remoteStream = client.OpenRead(remotePath.Value);
-            await remoteStream.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
-            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-
-            return OperationResult<long>.Success(attributes.Size);
         }
-        catch (Exception exception)
+        catch (Exception ex) { return OperationResult<TransferDelivery>.Failure(SshNetErrorMapper.Map(ex)); }
+        finally
         {
-            return OperationResult<long>.Failure(SshNetErrorMapper.Map(exception));
+            if (ownedTemp is not null)
+            {
+                try { File.Delete(ownedTemp); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    SshNetSftpFileStreamLease.ReportCleanup(ex);
+                }
+            }
         }
     }
 
-    public async Task<OperationResult<ISftpFileStreamLease>> OpenReadAsync(
-        SshProfile profile,
-        ConnectionRoute route,
-        RemotePath remotePath,
-        CancellationToken cancellationToken)
+    public async Task<OperationResult<ISftpFileStreamLease>> OpenReadAsync(SshProfile profile, ConnectionRoute route,
+        RemotePath remotePath, CancellationToken token)
     {
-        var clientResult = await _clientFactory.CreateConnectedAsync(profile, route, cancellationToken)
-            .ConfigureAwait(false);
-        if (!clientResult.Succeeded || clientResult.Value is null)
-        {
-            return OperationResult<ISftpFileStreamLease>.Failure(clientResult.Error!);
-        }
-
-        var connection = clientResult.Value;
+        var opened = await factory.CreateConnectedAsync(profile, route, token).ConfigureAwait(false);
+        if (!opened.Succeeded) return OperationResult<ISftpFileStreamLease>.Failure(opened.Error!);
+        var connection = opened.Value!;
         try
         {
-            var attributes = connection.Client.GetAttributes(remotePath.Value);
-            var stream = connection.Client.OpenRead(remotePath.Value);
-            return OperationResult<ISftpFileStreamLease>.Success(
-                new SshNetSftpFileStreamLease(connection, stream, attributes.Size));
+            var attributes = await connection.Client.GetAttributesAsync(remotePath.Value, token).ConfigureAwait(false);
+            var stream = await connection.Client.OpenAsync(remotePath.Value, FileMode.Open, FileAccess.Read, token).ConfigureAwait(false);
+            return OperationResult<ISftpFileStreamLease>.Success(new SshNetSftpFileStreamLease(connection, stream, attributes.Size));
         }
-        catch (Exception exception)
+        catch (Exception ex)
         {
             connection.Dispose();
-            return OperationResult<ISftpFileStreamLease>.Failure(SshNetErrorMapper.Map(exception));
+            return OperationResult<ISftpFileStreamLease>.Failure(SshNetErrorMapper.Map(ex));
         }
     }
 
-    public async Task<OperationResult<ISftpFileStreamLease>> OpenWriteAsync(
-        SshProfile profile,
-        ConnectionRoute route,
-        RemotePath remotePath,
-        TransferOverwritePolicy overwritePolicy,
-        CancellationToken cancellationToken)
+    public async Task<OperationResult<ISftpWriteLease>> OpenWriteAsync(SshProfile profile, ConnectionRoute route,
+        RemotePath remotePath, TransferOverwritePolicy policy, CancellationToken token)
     {
-        var clientResult = await _clientFactory.CreateConnectedAsync(profile, route, cancellationToken)
-            .ConfigureAwait(false);
-        if (!clientResult.Succeeded || clientResult.Value is null)
-        {
-            return OperationResult<ISftpFileStreamLease>.Failure(clientResult.Error!);
-        }
-
-        var connection = clientResult.Value;
+        var opened = await factory.CreateConnectedAsync(profile, route, token).ConfigureAwait(false);
+        if (!opened.Succeeded) return OperationResult<ISftpWriteLease>.Failure(opened.Error!);
+        var connection = opened.Value!;
         try
         {
-            var finalRemotePath = overwritePolicy == TransferOverwritePolicy.Rename
-                ? CreateUniqueRemotePath(connection.Client.Exists, remotePath.Value)
-                : remotePath.Value;
-
-            if (connection.Client.Exists(finalRemotePath)
-                && overwritePolicy == TransferOverwritePolicy.FailIfExists)
-            {
-                connection.Dispose();
-                return OperationResult<ISftpFileStreamLease>.Failure(new SshError(
-                    SshErrorKind.Path,
-                    "Remote file already exists.",
-                    finalRemotePath));
-            }
-
-            var stream = connection.Client.OpenWrite(finalRemotePath);
-            return OperationResult<ISftpFileStreamLease>.Success(
-                new SshNetSftpFileStreamLease(connection, stream, null));
+            var directoryPrefix = remotePath.Value[..(remotePath.Value.LastIndexOf('/') + 1)];
+            var temporary = $"{directoryPrefix}.atomssh-{Guid.NewGuid():N}.part";
+            var stream = await connection.Client.OpenAsync(temporary, FileMode.CreateNew, FileAccess.Write, token).ConfigureAwait(false);
+            return OperationResult<ISftpWriteLease>.Success(new SshNetSftpWriteLease(connection, stream, temporary, remotePath, policy));
         }
-        catch (Exception exception)
+        catch (Exception ex)
         {
             connection.Dispose();
-            return OperationResult<ISftpFileStreamLease>.Failure(SshNetErrorMapper.Map(exception));
+            return OperationResult<ISftpWriteLease>.Failure(SshNetErrorMapper.Map(ex));
         }
     }
 
-    private static string CreateUniqueLocalPath(string path)
+    internal static string SuffixedName(string name, int suffix)
     {
-        if (!File.Exists(path))
-        {
-            return path;
-        }
-
-        var directory = Path.GetDirectoryName(path);
-        var name = Path.GetFileNameWithoutExtension(path);
-        var extension = Path.GetExtension(path);
-        for (var index = 1; index < 10_000; index++)
-        {
-            var candidate = Path.Combine(directory ?? string.Empty, $"{name} ({index}){extension}");
-            if (!File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        throw new IOException($"Could not create a unique local path for {path}.");
-    }
-
-    private static string CreateUniqueRemotePath(Func<string, bool> exists, string path)
-    {
-        if (!exists(path))
-        {
-            return path;
-        }
-
-        var slashIndex = path.LastIndexOf('/');
-        var directory = slashIndex >= 0 ? path[..slashIndex] : string.Empty;
-        var fileName = slashIndex >= 0 ? path[(slashIndex + 1)..] : path;
-        var dotIndex = fileName.LastIndexOf('.');
-        var name = dotIndex > 0 ? fileName[..dotIndex] : fileName;
-        var extension = dotIndex > 0 ? fileName[dotIndex..] : string.Empty;
-
-        for (var index = 1; index < 10_000; index++)
-        {
-            var candidateName = $"{name} ({index}){extension}";
-            var candidate = string.IsNullOrEmpty(directory)
-                ? candidateName
-                : $"{directory}/{candidateName}";
-            if (!exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        throw new IOException($"Could not create a unique remote path for {path}.");
+        var dot = name.LastIndexOf('.');
+        return dot <= 0 ? $"{name} ({suffix})" : $"{name[..dot]} ({suffix}){name[dot..]}";
     }
 }

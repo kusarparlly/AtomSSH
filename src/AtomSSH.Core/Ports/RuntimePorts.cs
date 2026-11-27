@@ -1,4 +1,5 @@
 using AtomSSH.Core.Credentials;
+using AtomSSH.Core.Hosts;
 using AtomSSH.Core.Network;
 using AtomSSH.Core.PortForwarding;
 using AtomSSH.Core.Profiles;
@@ -10,6 +11,16 @@ using AtomSSH.Core.ValueObjects;
 
 namespace AtomSSH.Core.Ports;
 
+public interface IHostKeyInteraction
+{
+    Task<bool> ConfirmAsync(HostKeyObservation observation, CancellationToken cancellationToken);
+}
+
+public interface IHostKeyReview
+{
+    Task<OperationResult<KnownHostEntry>> ReviewAsync(HostKeyObservation observation, CancellationToken cancellationToken);
+}
+
 public interface ICredentialResolver
 {
     Task<OperationResult<CredentialLease>> ResolveAsync(CredentialRef credentialRef, CancellationToken cancellationToken);
@@ -17,7 +28,11 @@ public interface ICredentialResolver
 
 public interface ISshSessionRuntime
 {
-    Task<OperationResult<SshSessionInstanceId>> OpenTerminalAsync(SshProfile profile, ConnectionRoute route, CancellationToken cancellationToken);
+    Task<OperationResult<ITerminalChannel>> OpenTerminalChannelAsync(SshSessionInstanceId sessionId, TerminalSize size, CancellationToken cancellationToken);
+    Task<OperationResult> CloseTerminalChannelAsync(SshSessionInstanceId sessionId, TerminalChannelId channelId, CancellationToken cancellationToken);
+
+    Task<OperationResult<SshSessionInstanceId>> OpenTerminalAsync(SshProfile profile, ConnectionRoute route,
+        CancellationToken cancellationToken, SshSessionInstanceId? requestedId = null);
 
     Task<OperationResult<ITerminalChannel>> GetTerminalChannelAsync(SshSessionInstanceId sessionId, CancellationToken cancellationToken);
 
@@ -35,6 +50,8 @@ public interface ISshSessionFactory
 
 public interface ITerminalChannel
 {
+    TerminalChannelSettings Settings { get; }
+    TerminalChannelId Id { get; }
     SshSessionInstanceId SessionId { get; }
 
     Task<OperationResult<int>> ReadAsync(Memory<byte> output, CancellationToken cancellationToken);
@@ -46,6 +63,11 @@ public interface ITerminalChannel
 
 public interface ISftpBrowser
 {
+    bool IsInUse(SshProfileId profile);
+    IReadOnlyList<Guid> GetActiveBrowserIds(SshProfileId profile);
+    Task<OperationResult<ISftpDirectorySession>> OpenAsync(SshProfile profile, ConnectionRoute route,
+        CancellationToken cancellationToken, Guid? requestedId = null);
+
     Task<OperationResult<IReadOnlyList<SftpItem>>> ListAsync(SshProfile profile, ConnectionRoute route, RemotePath path, CancellationToken cancellationToken);
 
     Task<OperationResult> CreateDirectoryAsync(SshProfile profile, ConnectionRoute route, RemotePath path, CancellationToken cancellationToken);
@@ -55,23 +77,41 @@ public interface ISftpBrowser
     Task<OperationResult> RenameAsync(SshProfile profile, ConnectionRoute route, RemotePath sourcePath, RemotePath targetPath, CancellationToken cancellationToken);
 }
 
+public interface ISftpDirectorySession : IDisposable
+{
+    ConnectionRoute Route { get; }
+    RemotePath Home { get; }
+
+    Task<OperationResult<ulong>> GetAvailableBytesAsync(RemotePath path, CancellationToken cancellationToken);
+
+    Task<OperationResult<IReadOnlyList<SftpItem>>> ListAsync(RemotePath path, CancellationToken cancellationToken);
+
+    Task<OperationResult> CreateDirectoryAsync(RemotePath path, CancellationToken cancellationToken);
+
+    Task<OperationResult> DeleteAsync(RemotePath path, CancellationToken cancellationToken);
+
+    Task<OperationResult> RenameAsync(RemotePath source, RemotePath target, CancellationToken cancellationToken);
+}
+
 public interface ISftpFileTransfer
 {
-    Task<OperationResult<long>> UploadAsync(
+    Task<OperationResult<TransferDelivery>> UploadAsync(
         SshProfile profile,
         ConnectionRoute route,
         LocalPath localPath,
         RemotePath remotePath,
         TransferOverwritePolicy overwritePolicy,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        TransferStreamCopy? copy = null);
 
-    Task<OperationResult<long>> DownloadAsync(
+    Task<OperationResult<TransferDelivery>> DownloadAsync(
         SshProfile profile,
         ConnectionRoute route,
         RemotePath remotePath,
         LocalPath localPath,
         TransferOverwritePolicy overwritePolicy,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        TransferStreamCopy? copy = null);
 
     Task<OperationResult<ISftpFileStreamLease>> OpenReadAsync(
         SshProfile profile,
@@ -79,7 +119,7 @@ public interface ISftpFileTransfer
         RemotePath remotePath,
         CancellationToken cancellationToken);
 
-    Task<OperationResult<ISftpFileStreamLease>> OpenWriteAsync(
+    Task<OperationResult<ISftpWriteLease>> OpenWriteAsync(
         SshProfile profile,
         ConnectionRoute route,
         RemotePath remotePath,
@@ -94,9 +134,18 @@ public interface ISftpFileStreamLease : IAsyncDisposable
     long? Length { get; }
 }
 
+public interface ISftpWriteLease : ISftpFileStreamLease
+{
+    Task<OperationResult<RemotePath>> CommitAsync(CancellationToken cancellationToken);
+}
+
 public interface IPortForwardRuntime
 {
-    Task<OperationResult<PortForwardInstanceId>> StartAsync(PortForwardProfile profile, ConnectionRoute route, CancellationToken cancellationToken);
+    Task<OperationResult<PortForwardInstanceId>> StartOnSessionAsync(PortForwardProfile profile, SshSessionInstanceId session,
+        CancellationToken token, PortForwardInstanceId? requestedId = null);
+
+    Task<OperationResult<PortForwardInstanceId>> StartAsync(PortForwardProfile profile, ConnectionRoute route,
+        CancellationToken cancellationToken, PortForwardInstanceId? requestedId = null);
 
     Task<OperationResult<IReadOnlyList<PortForwardStatus>>> ListAsync(CancellationToken cancellationToken);
 
@@ -115,6 +164,13 @@ public interface INetworkDiagnosticsService
 
 public interface ITransferTaskScheduler
 {
+    bool AllPaused { get; }
+    Task StopAsync(CancellationToken cancellationToken);
+
+    Task<OperationResult> SetPausedAsync(TransferTaskId? taskId, bool paused, CancellationToken cancellationToken);
+
+    Task SetConcurrencyAsync(int maximum, CancellationToken cancellationToken);
+
     Task<OperationResult> SubmitAsync(SftpTransferTask task, TransferExecutionPlan executionPlan, CancellationToken cancellationToken);
 
     Task<OperationResult> SubmitAsync(RemoteCopyTask task, TransferExecutionPlan executionPlan, CancellationToken cancellationToken);
@@ -124,4 +180,9 @@ public interface ITransferTaskScheduler
     Task<OperationResult> RetryAsync(RemoteCopyTask task, TransferExecutionPlan executionPlan, CancellationToken cancellationToken);
 
     Task<OperationResult> CancelAsync(TransferTaskId taskId, CancellationToken cancellationToken);
+}
+
+public interface ITransferProgressObserver
+{
+    ValueTask OnSavedAsync(TransferProgress progress);
 }

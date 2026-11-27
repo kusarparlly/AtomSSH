@@ -1,0 +1,150 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="using:AtomUI.Desktop.Controls"
+    x:Class="AtomSSH.Desktop.Settings.TransferSettingsPane">
+  <Grid Margin="16" RowDefinitions="*,Auto" ColumnDefinitions="155,*" ColumnSpacing="14">
+    <ui:NavMenu Name="SectionNavigation" Mode="Inline" Background="Transparent"
+                HorizontalAlignment="Stretch" VerticalAlignment="Top" NavMenuItemClick="SectionClick">
+      <ui:NavMenuNode ItemKey="GeneralSection" Header="{DynamicResource General}"/>
+      <ui:NavMenuNode ItemKey="AppearanceSection" Header="{DynamicResource Appearance}"/>
+      <ui:NavMenuNode ItemKey="TerminalSection" Header="{DynamicResource TerminalLabel}"/>
+      <ui:NavMenuNode ItemKey="TransferSection" Header="{DynamicResource TransferSettings}"/>
+      <ui:NavMenuNode ItemKey="KnownHostsSection" Header="{DynamicResource KnownHosts}"/>
+      <ui:NavMenuNode ItemKey="AboutSection" Header="{DynamicResource About}"/>
+    </ui:NavMenu>
+    <ui:ScrollViewer Grid.Column="1" Name="SectionScroll" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Name="SectionContent" Spacing="20">
+        <StackPanel Name="GeneralSection" Spacing="8">
+          <DockPanel>
+            <ui:Button Name="TrayButton" IsVisible="False" DockPanel.Dock="Right" Content="{DynamicResource HideToTray}"/>
+            <TextBlock Classes="heading" Text="{DynamicResource General}"/>
+          </DockPanel>
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource Language}"/>
+                <Panel Grid.Column="1">
+                  <ui:ComboBox Name="LanguageChoice" SelectionChanged="PolicyChanged"/>
+                </Panel>
+              </Grid>
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource DataDirectory}"/>
+                <Panel Grid.Column="1">
+                  <SelectableTextBlock Name="ConfigPath" TextWrapping="Wrap"/>
+                </Panel>
+              </Grid>
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource LogDirectory}"/>
+                <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                  <ui:LineEdit Name="LogPath" IsReadOnly="True" AutomationProperties.Name="{DynamicResource LogDirectory}"/>
+                  <ui:Button Grid.Column="1" Name="ChangeLogDirectory" Content="{DynamicResource ChangeLogFolder}"
+                             Click="PickLogFolder"/>
+                </Grid>
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <StackPanel Name="AppearanceSection" Spacing="8">
+          <TextBlock Classes="heading" Text="{DynamicResource Appearance}"/>
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource Appearance}"/>
+                <Panel Grid.Column="1">
+                  <ui:ComboBox Name="ThemeChoice" SelectionChanged="PolicyChanged"/>
+                </Panel>
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <StackPanel Name="TerminalSection" Spacing="8">
+          <TextBlock Classes="heading" Text="{DynamicResource TerminalLabel}"/>
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource TerminalEncoding}"/>
+                <Panel Grid.Column="1">
+                  <ui:ComboBox Name="EncodingChoice" SelectionChanged="PolicyChanged"/>
+                </Panel>
+              </Grid>
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource TerminalTheme}"/>
+                <ui:ComboBox Grid.Column="1" Name="TerminalThemeChoice" SelectionChanged="PolicyChanged"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource TerminalFont}"/>
+                <Panel Grid.Column="1">
+                  <ui:LineEdit Name="FontChoice" LostFocus="LimitCommitted"/>
+                </Panel>
+              </Grid>
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource FontSize}"/>
+                <Panel Grid.Column="1">
+                  <ui:LineEdit Name="SizeChoice" LostFocus="LimitCommitted"/>
+                </Panel>
+              </Grid>
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource Scrollback}"/>
+                <Panel Grid.Column="1">
+                  <ui:LineEdit Name="ScrollChoice" LostFocus="LimitCommitted"/>
+                </Panel>
+              </Grid>
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource CopySelection}"/>
+                <Panel Grid.Column="1">
+                  <ui:CheckBox Name="CopySelected" IsCheckedChanged="CopyChanged"/>
+                </Panel>
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <StackPanel Name="TransferSection" Spacing="8">
+          <TextBlock Classes="heading" Text="{DynamicResource TransferSettings}"/>
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource ConcurrentTransfers}"/>
+                <Panel Grid.Column="1">
+                  <ui:LineEdit x:Name="Limit" LostFocus="LimitCommitted" KeyDown="LimitKey"/>
+                </Panel>
+              </Grid>
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource ConflictPolicy}"/>
+                <Panel Grid.Column="1">
+                  <ui:ComboBox x:Name="Policy" SelectionChanged="PolicyChanged"/>
+                </Panel>
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <StackPanel Name="KnownHostsSection" Spacing="8">
+          <TextBlock Classes="heading" Text="{DynamicResource KnownHosts}"/>
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource FingerprintPolicy}"/>
+                <Panel Grid.Column="1">
+                  <ui:ComboBox x:Name="FingerprintMode" SelectionChanged="PolicyChanged"/>
+                </Panel>
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <StackPanel Name="AboutSection" Spacing="8" MinHeight="{Binding #SectionScroll.Viewport.Height}">
+          <TextBlock Classes="heading" Text="{DynamicResource About}"/>
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource ProductVersion}"/>
+                <Panel Grid.Column="1">
+                  <SelectableTextBlock Name="VersionNumber"/>
+                </Panel>
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
+    </ui:ScrollViewer>
+    <TextBlock Grid.Row="1" Grid.Column="1" Name="Feedback" TextWrapping="Wrap"/>
+  </Grid>
+</UserControl>

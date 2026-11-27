@@ -3,52 +3,60 @@ using AtomSSH.Core.Profiles;
 using AtomSSH.Core.Results;
 using AtomSSH.Core.ValueObjects;
 using AtomSSH.Infrastructure.Configuration;
-using AtomSSH.Infrastructure.Storage;
 
 namespace AtomSSH.Infrastructure.Profiles;
 
 public sealed class JsonSshProfileRepository : ISshProfileRepository
 {
-    private readonly JsonFileStore<List<SshProfile>> _store;
+    private readonly JsonHostCatalog _store;
 
     public JsonSshProfileRepository(AtomSshDataDirectory directory)
     {
-        _store = new JsonFileStore<List<SshProfile>>(directory.ProfilesFile);
+        _store = new JsonHostCatalog(directory);
     }
 
     public async Task<OperationResult<SshProfile?>> GetAsync(SshProfileId id, CancellationToken cancellationToken)
     {
-        var list = await ReadProfilesAsync(cancellationToken).ConfigureAwait(false);
+        var list = await _store.ReadAsync(cancellationToken).ConfigureAwait(false);
         return !list.Succeeded
             ? OperationResult<SshProfile?>.Failure(list.Error!)
-            : OperationResult<SshProfile?>.Success(list.Value!.FirstOrDefault(profile => profile.Id == id));
+            : OperationResult<SshProfile?>.Success(list.Value!.Profiles.FirstOrDefault(profile => profile.Id == id));
     }
 
     public async Task<OperationResult<IReadOnlyList<SshProfile>>> ListAsync(CancellationToken cancellationToken)
     {
-        var list = await ReadProfilesAsync(cancellationToken).ConfigureAwait(false);
+        var list = await _store.ReadAsync(cancellationToken).ConfigureAwait(false);
         return !list.Succeeded
             ? OperationResult<IReadOnlyList<SshProfile>>.Failure(list.Error!)
-            : OperationResult<IReadOnlyList<SshProfile>>.Success(list.Value!);
+            : OperationResult<IReadOnlyList<SshProfile>>.Success(list.Value!.Profiles);
     }
 
-    public async Task<OperationResult> SaveAsync(SshProfile profile, CancellationToken cancellationToken)
-    {
-        return await _store.UpdateAsync(
-            new List<SshProfile>(),
-            profiles =>
-            {
-                var existingIndex = profiles.FindIndex(item => item.Id == profile.Id);
-                if (existingIndex >= 0)
-                {
-                    profiles[existingIndex] = profile;
-                }
-                else
-                {
-                    profiles.Add(profile);
-                }
+    public Task<OperationResult> SaveAsync(SshProfile profile, CancellationToken cancellationToken) =>
+        SaveManyAsync([profile], cancellationToken);
 
-                return OperationResult<List<SshProfile>>.Success(profiles);
+    public async Task<OperationResult> SaveManyAsync(IReadOnlyList<SshProfile> batch, CancellationToken cancellationToken)
+    {
+        foreach (var profile in batch)
+        {
+            var validation = ProfileValidation.Validate(profile);
+            if (!validation.Succeeded) return validation;
+        }
+
+        return await _store.UpdateAsync(
+            catalog =>
+            {
+                var byId = catalog.Profiles.ToDictionary(profile => profile.Id);
+                foreach (var profile in batch)
+                    byId[profile.Id] = profile.Group is { } group ? profile with { Group = catalog.ResolveGroup(group) } : profile;
+                foreach (var profile in batch)
+                {
+                    if (profile.JumpHostProfileId is { } jump && !byId.ContainsKey(jump))
+                        return OperationResult.Failure(new(SshErrorKind.Validation,
+                            "SSH profile jump host was not found.", jump.Value.ToString()));
+                }
+                catalog.Profiles.Clear();
+                catalog.Profiles.AddRange(byId.Values);
+                return OperationResult.Success();
             },
             cancellationToken).ConfigureAwait(false);
     }
@@ -56,17 +64,20 @@ public sealed class JsonSshProfileRepository : ISshProfileRepository
     public async Task<OperationResult> DeleteAsync(SshProfileId id, CancellationToken cancellationToken)
     {
         return await _store.UpdateAsync(
-            new List<SshProfile>(),
-            profiles =>
+            catalog =>
             {
-                profiles.RemoveAll(profile => profile.Id == id);
-                return OperationResult<List<SshProfile>>.Success(profiles);
+                var users = catalog.Profiles.Where(profile => profile.JumpHostProfileId == id)
+                    .Select(profile => new ProfileReference(ProfileReferenceKind.JumpHost, profile.Id.Value, profile.Name)).ToArray();
+                if (users.Length != 0)
+                    return OperationResult.Failure(new SshError(SshErrorKind.Validation, "SSH profile is still referenced.")
+                        { DeletionReview = new(id, true, users) });
+                if (catalog.Profiles.RemoveAll(profile => profile.Id == id) == 0)
+                    return OperationResult.Failure(new SshError(SshErrorKind.Validation, "SSH profile no longer exists.")
+                        { DeletionReview = new(id, false, []) });
+                catalog.ProxyCatalog.HostBindings.Remove(id.Value);
+                return OperationResult.Success();
             },
             cancellationToken).ConfigureAwait(false);
     }
 
-    private Task<OperationResult<List<SshProfile>>> ReadProfilesAsync(CancellationToken cancellationToken)
-    {
-        return _store.ReadAsync(new List<SshProfile>(), cancellationToken);
-    }
 }

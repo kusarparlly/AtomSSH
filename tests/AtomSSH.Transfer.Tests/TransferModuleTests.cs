@@ -70,6 +70,7 @@ public sealed class TransferModuleTests
         var result = await scheduler.SubmitAsync(task, CreatePlan(task.Id, profile.Endpoint), CancellationToken.None);
 
         Assert.True(result.Succeeded);
+        await stateStore.Terminal;
         Assert.True(fileTransfer.UploadCalled);
         Assert.False(fileTransfer.DownloadCalled);
         Assert.Contains(stateStore.Progress, progress => progress.Status == TransferStatus.Running);
@@ -94,6 +95,7 @@ public sealed class TransferModuleTests
         var result = await scheduler.SubmitAsync(task, CreatePlan(task.Id, profile.Endpoint), CancellationToken.None);
 
         Assert.True(result.Succeeded);
+        await stateStore.Terminal;
         Assert.False(fileTransfer.UploadCalled);
         Assert.True(fileTransfer.DownloadCalled);
         Assert.Contains(stateStore.Progress, progress =>
@@ -119,11 +121,12 @@ public sealed class TransferModuleTests
 
         var result = await scheduler.SubmitAsync(task, CreatePlan(task.Id, profile.Endpoint), CancellationToken.None);
 
-        Assert.False(result.Succeeded);
+        Assert.True(result.Succeeded);
+        var terminal = await stateStore.Terminal;
         Assert.Contains(stateStore.Progress, progress =>
             progress.Status == TransferStatus.Cancelled
             && progress.LastError?.Kind == SshErrorKind.Cancelled);
-        Assert.DoesNotContain("cancelled", result.Error!.Detail);
+        Assert.DoesNotContain("password=cancelled", terminal.LastError!.Detail ?? "");
     }
 
     [Fact]
@@ -143,11 +146,12 @@ public sealed class TransferModuleTests
 
         var result = await scheduler.SubmitAsync(task, CreatePlan(task.Id, profile.Endpoint), CancellationToken.None);
 
-        Assert.False(result.Succeeded);
+        Assert.True(result.Succeeded);
+        var terminal = await stateStore.Terminal;
         Assert.Contains(stateStore.Progress, progress =>
             progress.Status == TransferStatus.Failed
             && progress.LastError?.Kind == SshErrorKind.Internal);
-        Assert.DoesNotContain("abc", result.Error!.Detail);
+        Assert.DoesNotContain("abc", terminal.LastError!.Detail);
     }
 
     [Fact]
@@ -184,6 +188,7 @@ public sealed class TransferModuleTests
             CancellationToken.None);
 
         Assert.True(result.Succeeded);
+        await stateStore.Terminal;
         Assert.Equal(fileTransfer.ReadBytes, fileTransfer.WrittenBytes);
         Assert.Contains(stateStore.Progress, progress => progress.Status == TransferStatus.Running);
         Assert.Contains(stateStore.Progress, progress =>
@@ -207,6 +212,112 @@ public sealed class TransferModuleTests
         Assert.False(result.Succeeded);
         Assert.Equal(SshErrorKind.Validation, result.Error?.Kind);
         Assert.Empty(stateStore.Progress);
+    }
+
+    [Fact]
+    public async Task AdmissionAndCancellationAreIndependentForQueuedAndRunningTasks()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var page = new CancellationTokenSource();
+        var token = timeout.Token;
+        var profile = CreateProfile();
+        var rows = new InMemoryTransferStateStore();
+        var started = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
+        var fourRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adapter = new StubSftpFileTransfer(1)
+        {
+            OnUpload = async (path, workerToken) =>
+        {
+            started.TryAdd(path.Value, 0);
+            if (started.Count == 4) fourRunning.TrySetResult();
+            await finish.Task.WaitAsync(workerToken);
+        }
+        };
+        var scheduler = new SftpTransferTaskScheduler(new StubProfileRepository(profile), adapter, rows);
+        var tasks = Enumerable.Range(0, 5).Select(i => CreateTask(profile.Id, TransferDirection.Upload)
+            with
+        { RemotePath = new RemotePath($"/file-{i}") }).ToArray();
+        foreach (var task in tasks.Take(4))
+            Assert.True((await scheduler.SubmitAsync(task, CreatePlan(task.Id, profile.Endpoint), page.Token)).Succeeded);
+        await fourRunning.Task.WaitAsync(token);
+        var queued = tasks[4];
+        Assert.True((await scheduler.SubmitAsync(queued, CreatePlan(queued.Id, profile.Endpoint), page.Token)).Succeeded);
+        page.Cancel();
+        Assert.True((await scheduler.CancelAsync(queued.Id, token)).Succeeded);
+        Assert.False(started.ContainsKey(queued.RemotePath.Value));
+        Assert.True((await scheduler.CancelAsync(tasks[0].Id, token)).Succeeded);
+        Assert.Equal(TransferStatus.Cancelled, rows.Progress.Last(row => row.TaskId == tasks[0].Id).Status);
+        Assert.All(tasks.Skip(1).Take(3), task =>
+            Assert.Equal(TransferStatus.Running, rows.Progress.Last(row => row.TaskId == task.Id).Status));
+        finish.SetResult();
+        await scheduler.StopAsync(token);
+        Assert.Equal(TransferStatus.Cancelled, rows.Progress.Last(row => row.TaskId == queued.Id).Status);
+        Assert.False((await scheduler.SubmitAsync(queued, CreatePlan(queued.Id, profile.Endpoint), token)).Succeeded);
+    }
+
+    [Fact]
+    public async Task PausingReleasesSlotAndResumingContinuesTheSameOpenStream()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var token = timeout.Token;
+        var profile = CreateProfile();
+        var rows = new InMemoryTransferStateStore();
+        var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var otherStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishOther = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte[] data = Enumerable.Range(0, 170000).Select(n => (byte)n).ToArray();
+        using var output = new MemoryStream();
+        var opens = 0;
+        var adapter = new StubSftpFileTransfer(0)
+        {
+            CopyUpload = async (path, copy, ct) =>
+        {
+            if (path.Value != "/first")
+            {
+                otherStarted.TrySetResult();
+                await finishOther.Task.WaitAsync(ct);
+                return 0;
+            }
+            Interlocked.Increment(ref opens);
+            using var input = new GatedInput(data, readStarted, allowRead);
+            return await copy(input, output, data.Length, ct);
+        }
+        };
+        var scheduler = new SftpTransferTaskScheduler(new StubProfileRepository(profile), adapter, rows);
+        await scheduler.SetConcurrencyAsync(1, token);
+        var first = CreateTask(profile.Id, TransferDirection.Upload) with { RemotePath = new RemotePath("/first") };
+        var second = CreateTask(profile.Id, TransferDirection.Upload);
+        Assert.True((await scheduler.SubmitAsync(first, CreatePlan(first.Id, profile.Endpoint), token)).Succeeded);
+        await readStarted.Task.WaitAsync(token);
+        Assert.True((await scheduler.SubmitAsync(second, CreatePlan(second.Id, profile.Endpoint), token)).Succeeded);
+        var pause = scheduler.SetPausedAsync(first.Id, true, token);
+        Assert.False(pause.IsCompleted);
+        allowRead.SetResult();
+        Assert.True((await pause).Succeeded);
+        await otherStarted.Task.WaitAsync(token);
+        var parkedAt = rows.Progress.Last(row => row.TaskId == first.Id);
+        Assert.Equal(TransferStatus.Paused, parkedAt.Status);
+        Assert.InRange(parkedAt.BytesTransferred, 1, data.Length - 1);
+        Assert.True((await scheduler.SetPausedAsync(first.Id, false, token)).Succeeded);
+        Assert.Equal(parkedAt.BytesTransferred, output.Length);
+        finishOther.SetResult();
+        while (!rows.Progress.Any(row => row.TaskId == first.Id && row.Status == TransferStatus.Succeeded))
+            await Task.Delay(5, token);
+        Assert.Equal(1, opens);
+        Assert.Equal(data, output.ToArray());
+        await scheduler.StopAsync(token);
+    }
+
+    private sealed class GatedInput(byte[] data, TaskCompletionSource started, TaskCompletionSource release) : MemoryStream(data)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            started.TrySetResult();
+            await release.Task.WaitAsync(cancellationToken);
+            return await base.ReadAsync(buffer, cancellationToken);
+        }
     }
 
     private static SftpTransferTask CreateTask(SshProfileId profileId, TransferDirection direction)
@@ -297,16 +408,19 @@ public sealed class TransferModuleTests
         public byte[] WrittenBytes { get; private set; } = [];
 
         public Exception? UploadException { get; init; }
+        public Func<RemotePath, CancellationToken, Task>? OnUpload { get; init; }
+        public Func<RemotePath, TransferStreamCopy, CancellationToken, Task<long>>? CopyUpload { get; init; }
 
         public Exception? DownloadException { get; init; }
 
-        public Task<OperationResult<long>> UploadAsync(
+        public async Task<OperationResult<TransferDelivery>> UploadAsync(
             SshProfile profile,
             ConnectionRoute route,
             LocalPath localPath,
             RemotePath remotePath,
             TransferOverwritePolicy overwritePolicy,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            TransferStreamCopy? copy = null)
         {
             if (UploadException is not null)
             {
@@ -314,16 +428,19 @@ public sealed class TransferModuleTests
             }
 
             UploadCalled = true;
-            return Task.FromResult(OperationResult<long>.Success(_bytes));
+            if (OnUpload is not null) await OnUpload(remotePath, cancellationToken);
+            var bytes = CopyUpload is null ? _bytes : await CopyUpload(remotePath, copy!, cancellationToken);
+            return OperationResult<TransferDelivery>.Success(new TransferDelivery(bytes, remotePath.Value));
         }
 
-        public Task<OperationResult<long>> DownloadAsync(
+        public Task<OperationResult<TransferDelivery>> DownloadAsync(
             SshProfile profile,
             ConnectionRoute route,
             RemotePath remotePath,
             LocalPath localPath,
             TransferOverwritePolicy overwritePolicy,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            TransferStreamCopy? copy = null)
         {
             if (DownloadException is not null)
             {
@@ -331,7 +448,7 @@ public sealed class TransferModuleTests
             }
 
             DownloadCalled = true;
-            return Task.FromResult(OperationResult<long>.Success(_bytes));
+            return Task.FromResult(OperationResult<TransferDelivery>.Success(new TransferDelivery(_bytes, localPath.Value)));
         }
 
         public Task<OperationResult<ISftpFileStreamLease>> OpenReadAsync(
@@ -347,7 +464,7 @@ public sealed class TransferModuleTests
             return Task.FromResult(OperationResult<ISftpFileStreamLease>.Success(lease));
         }
 
-        public Task<OperationResult<ISftpFileStreamLease>> OpenWriteAsync(
+        public Task<OperationResult<ISftpWriteLease>> OpenWriteAsync(
             SshProfile profile,
             ConnectionRoute route,
             RemotePath remotePath,
@@ -355,43 +472,47 @@ public sealed class TransferModuleTests
             CancellationToken cancellationToken)
         {
             var stream = new MemoryStream();
-            ISftpFileStreamLease lease = new MemorySftpFileStreamLease(
+            ISftpWriteLease lease = new MemorySftpFileStreamLease(
                 stream,
                 null,
-                bytes => WrittenBytes = bytes);
-            return Task.FromResult(OperationResult<ISftpFileStreamLease>.Success(lease));
+                bytes => WrittenBytes = bytes, remotePath);
+            return Task.FromResult(OperationResult<ISftpWriteLease>.Success(lease));
         }
     }
 
-    private sealed class MemorySftpFileStreamLease : ISftpFileStreamLease
+    private sealed class MemorySftpFileStreamLease : ISftpWriteLease
     {
-        private readonly Action<byte[]>? _onDispose;
+        private readonly Action<byte[]>? _onCommit;
+        private readonly RemotePath _destination;
 
-        public MemorySftpFileStreamLease(Stream stream, long? length, Action<byte[]>? onDispose)
+        public MemorySftpFileStreamLease(Stream stream, long? length, Action<byte[]>? onCommit, RemotePath destination = default)
         {
             Stream = stream;
             Length = length;
-            _onDispose = onDispose;
+            _onCommit = onCommit;
+            _destination = destination;
         }
 
         public Stream Stream { get; }
 
         public long? Length { get; }
 
-        public async ValueTask DisposeAsync()
+        public Task<OperationResult<RemotePath>> CommitAsync(CancellationToken token)
         {
-            if (_onDispose is not null && Stream is MemoryStream memoryStream)
-            {
-                _onDispose(memoryStream.ToArray());
-            }
-
-            await Stream.DisposeAsync().ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            _onCommit?.Invoke(((MemoryStream)Stream).ToArray());
+            return Task.FromResult(OperationResult<RemotePath>.Success(_destination));
         }
+
+        public ValueTask DisposeAsync() => Stream.DisposeAsync();
     }
 
     private sealed class InMemoryTransferStateStore : ITransferStateStore
     {
-        public List<TransferProgress> Progress { get; } = [];
+        private readonly System.Collections.Concurrent.ConcurrentQueue<TransferProgress> _progress = new();
+        private readonly TaskCompletionSource<TransferProgress> _terminal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IReadOnlyList<TransferProgress> Progress => _progress.ToArray();
+        public Task<TransferProgress> Terminal => _terminal.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         public Task<OperationResult<IReadOnlyList<TransferProgress>>> ListAsync(CancellationToken cancellationToken)
         {
@@ -400,7 +521,9 @@ public sealed class TransferModuleTests
 
         public Task<OperationResult> SaveAsync(TransferProgress progress, CancellationToken cancellationToken)
         {
-            Progress.Add(progress);
+            _progress.Enqueue(progress);
+            if (progress.Status is not (TransferStatus.Pending or TransferStatus.Running))
+                _terminal.TrySetResult(progress);
             return Task.FromResult(OperationResult.Success());
         }
     }

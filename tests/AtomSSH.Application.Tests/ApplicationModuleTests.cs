@@ -42,6 +42,39 @@ public sealed class ApplicationModuleTests
     }
 
     [Fact]
+    public async Task WorkspaceGroupsConcurrentDefaultOpensAndKeepsPurposesAndWindowsIndependent()
+    {
+        using var services = new ServiceCollection().AddAtomSSHApplication().BuildServiceProvider();
+        using var scope = services.CreateScope();
+        var workspace = scope.ServiceProvider.GetRequiredService<WorkspaceOpenService>();
+        var a = SshProfileId.New();
+        var b = SshProfileId.New();
+        var simultaneous = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ =>
+            Task.Run(() => workspace.Open(a, WorkspacePurpose.Terminal))));
+        var first = Assert.Single(simultaneous, r => r.Action == WorkspaceOpenAction.Create);
+        Assert.All(simultaneous, r => Assert.Equal(first.TabId, r.TabId));
+        var files = workspace.Open(a, WorkspacePurpose.Sftp);
+        var separate = workspace.Open(a, WorkspacePurpose.Terminal, independent: true);
+        Assert.NotEqual(first.TabId, separate.TabId);
+        Assert.NotEqual(first.TabId, files.TabId);
+        workspace.Update(separate.TabId, WorkspaceOpenState.Ready);
+        var selected = new List<SshProfileId> { a, b, a };
+        var batch = workspace.OpenTerminals(selected);
+        selected.Clear();
+        Assert.Equal(new[] { a, b }, batch.Select(r => r.ProfileId));
+        Assert.Equal(new WorkspaceOpenRequest(separate.TabId, a, WorkspaceOpenAction.Activate), batch[0]);
+        Assert.Equal(WorkspaceOpenAction.Create, batch[1].Action);
+        workspace.Close(separate.TabId);
+        workspace.Update(separate.TabId, WorkspaceOpenState.Ready);
+        Assert.Equal(first.TabId, workspace.Open(a, WorkspacePurpose.Terminal).TabId);
+        workspace.Update(first.TabId, WorkspaceOpenState.Disconnected);
+        Assert.Equal(WorkspaceOpenAction.Reconnect, workspace.Open(a, WorkspacePurpose.Terminal).Action);
+        Assert.Equal(WorkspaceOpenAction.Activate, workspace.Open(a, WorkspacePurpose.Terminal).Action);
+        using var other = services.CreateScope();
+        Assert.NotEqual(first.TabId, other.ServiceProvider.GetRequiredService<WorkspaceOpenService>().Open(a, WorkspacePurpose.Terminal).TabId);
+    }
+
+    [Fact]
     public async Task CreateSftpTransferPlansRouteBeforeSubmittingScheduler()
     {
         var profile = CreateProfile();
@@ -229,6 +262,12 @@ public sealed class ApplicationModuleTests
 
     private sealed class CapturingTransferTaskScheduler : ITransferTaskScheduler
     {
+        public bool AllPaused => false;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SetConcurrencyAsync(int maximum, CancellationToken token) => Task.CompletedTask;
+        public Task<OperationResult> SetPausedAsync(TransferTaskId? id, bool paused, CancellationToken token) =>
+            Task.FromResult(OperationResult.Success());
+
         public TransferExecutionPlan? SftpExecutionPlan { get; private set; }
 
         public Task<OperationResult> SubmitAsync(
@@ -298,13 +337,18 @@ public sealed class ApplicationModuleTests
 
     private sealed class CapturingSessionRuntime : ISshSessionRuntime
     {
+        public Task<OperationResult<ITerminalChannel>> OpenTerminalChannelAsync(SshSessionInstanceId id, TerminalSize size, CancellationToken token) =>
+            Task.FromResult(OperationResult<ITerminalChannel>.Success(new CapturingTerminalChannel(id)));
+        public Task<OperationResult> CloseTerminalChannelAsync(SshSessionInstanceId id, TerminalChannelId channel, CancellationToken token) =>
+            Task.FromResult(OperationResult.Success());
         public CapturingTerminalChannel Channel { get; } = new(SshSessionInstanceId.New());
 
         public Task<OperationResult<SshSessionInstanceId>> OpenTerminalAsync(
             SshProfile profile,
             ConnectionRoute route,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, SshSessionInstanceId? requestedId = null)
         {
+            if (requestedId.HasValue) Channel.SessionId = requestedId.Value;
             return Task.FromResult(OperationResult<SshSessionInstanceId>.Success(Channel.SessionId));
         }
 
@@ -343,6 +387,8 @@ public sealed class ApplicationModuleTests
 
     private sealed class CapturingTerminalChannel : ITerminalChannel
     {
+        public TerminalChannelSettings Settings { get; init; } = TerminalChannelSettings.Resolve(null, null);
+        public TerminalChannelId Id { get; } = TerminalChannelId.New();
         public CapturingTerminalChannel(SshSessionInstanceId sessionId)
         {
             SessionId = sessionId;

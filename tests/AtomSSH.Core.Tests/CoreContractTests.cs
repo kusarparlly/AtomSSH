@@ -1,10 +1,26 @@
 using AtomSSH.Core.Results;
 using AtomSSH.Core.ValueObjects;
+using AtomSSH.Core.Terminal;
+using AtomSSH.Core.Settings;
 
 namespace AtomSSH.Core.Tests;
 
 public sealed class CoreContractTests
 {
+    [Fact]
+    public void TerminalChannelResolvesEachSettingWithItsOwnSource()
+    {
+        var global = new ApplicationSettings("System", "gb18030", null, TerminalFontSize: 18, TerminalTheme: "Light");
+        var host = new TerminalProfile(DefaultEncoding: "utf-8", Scrollback: new(0));
+        var effective = TerminalChannelSettings.Resolve(host, global);
+        Assert.Equal(new("utf-8", TerminalSettingSource.Profile), effective.Encoding);
+        Assert.Equal(new(0, TerminalSettingSource.Profile), effective.ScrollbackLines);
+        Assert.Equal(new("Light", TerminalSettingSource.Global), effective.Theme);
+        Assert.Equal(new(18d, TerminalSettingSource.Global), effective.FontSize);
+        Assert.Equal(new("monospace", TerminalSettingSource.BuiltIn), effective.FontFamily);
+        Assert.Equal("Dark", TerminalChannelSettings.Resolve(null, null).Theme.Value);
+    }
+
     [Fact]
     public void OperationResultSuccessContainsValue()
     {

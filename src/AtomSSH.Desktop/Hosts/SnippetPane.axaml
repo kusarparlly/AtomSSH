@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="using:AtomUI.Desktop.Controls" x:Class="AtomSSH.Desktop.Hosts.SnippetPane">
+ <ui:ScrollViewer><StackPanel Margin="24" Spacing="8" MaxWidth="720" HorizontalAlignment="Stretch">
+ <TextBlock Text="{DynamicResource Snippets}" Classes="heading"/><ui:ComboBox Name="Saved" SelectionChanged="Selected"/>
+ <ui:Button HorizontalAlignment="Left" Content="{DynamicResource NewItem}" Click="New"/>
+ <ui:LineEdit Name="Label" PlaceholderText="{DynamicResource Name}"/><ui:LineEdit Name="Category" PlaceholderText="{DynamicResource Group}"/>
+ <ui:TextBox Name="Body" MinHeight="100" AcceptsReturn="True" PlaceholderText="{DynamicResource CommandText}"/>
+ <ui:CheckBox Name="ConfirmBeforeSend" Content="{DynamicResource ConfirmSnippet}"/>
+ <WrapPanel><ui:Button Content="{DynamicResource Save}" Click="Save"/><ui:Button Content="{DynamicResource DeleteFile}" Click="Delete"/></WrapPanel>
+ <TextBlock Text="{DynamicResource SelectTerminal}"/><ui:ComboBox Name="Targets"/>
+ <WrapPanel><ui:Button Content="{DynamicResource FillIn}" Click="Fill"/><ui:Button Content="{DynamicResource Execute}" Click="Execute"/></WrapPanel>
+ <Border Name="PreviewPanel" IsVisible="False" Padding="10" Background="{DynamicResource PaneBackground}"><StackPanel Spacing="6">
+ <TextBlock Text="{DynamicResource SendPreview}"/><TextBlock Name="Destination"/><ui:TextBox Name="PreviewText" AcceptsReturn="True" TextWrapping="Wrap"/>
+ <WrapPanel><ui:Button Content="{DynamicResource ConfirmAction}" Click="Confirm"/><ui:Button Content="{DynamicResource Cancel}" Click="Cancel"/></WrapPanel></StackPanel></Border>
+ <TextBlock Name="Feedback" TextWrapping="Wrap"/></StackPanel></ui:ScrollViewer></UserControl>

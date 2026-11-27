@@ -1,7 +1,9 @@
 using AtomSSH.Application.Common;
+using AtomSSH.Application.Profiles;
 using AtomSSH.Core.Network;
 using AtomSSH.Core.Ports;
 using AtomSSH.Core.PortForwarding;
+using AtomSSH.Core.Profiles;
 using AtomSSH.Core.Results;
 using AtomSSH.Core.ValueObjects;
 
@@ -9,6 +11,8 @@ namespace AtomSSH.Application.PortForwarding;
 
 public sealed class PortForwardAppService
 {
+    private readonly ProfileReferenceCoordinator _references;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> _locks = new();
     private readonly IPortForwardProfileRepository _forwards;
     private readonly ISshProfileRepository _profiles;
     private readonly IConnectionRoutePlanner _routePlanner;
@@ -18,8 +22,9 @@ public sealed class PortForwardAppService
         IPortForwardProfileRepository forwards,
         ISshProfileRepository profiles,
         IConnectionRoutePlanner routePlanner,
-        IPortForwardRuntime runtime)
+        IPortForwardRuntime runtime, ProfileReferenceCoordinator? references = null)
     {
+        _references = references ?? new();
         _forwards = forwards;
         _profiles = profiles;
         _routePlanner = routePlanner;
@@ -39,6 +44,9 @@ public sealed class PortForwardAppService
             return validation;
         }
 
+        var admission = _references.BeginUse((profile.ProfileId, new ProfileReference(ProfileReferenceKind.ForwardRule, profile.Id, profile.Name)));
+        if (!admission.Succeeded) return OperationResult.Failure(admission.Error!);
+        using var pending = admission.Value;
         var sshProfile = await _profiles.GetAsync(profile.ProfileId, cancellationToken).ConfigureAwait(false);
         if (!sshProfile.Succeeded)
         {
@@ -57,6 +65,14 @@ public sealed class PortForwardAppService
     }
 
     public async Task<OperationResult> DeleteAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var gate = _locks.GetOrAdd(id, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await DeleteCoreAsync(id, cancellationToken).ConfigureAwait(false); }
+        finally { gate.Release(); }
+    }
+
+    private async Task<OperationResult> DeleteCoreAsync(Guid id, CancellationToken cancellationToken)
     {
         var forwards = await _forwards.ListAsync(cancellationToken).ConfigureAwait(false);
         if (!forwards.Succeeded)
@@ -80,7 +96,7 @@ public sealed class PortForwardAppService
 
         if (statuses.Value!.Any(status =>
             status.PortForwardProfileId == id
-            && status.State is PortForwardState.Starting or PortForwardState.Running))
+            && status.State is PortForwardState.Starting or PortForwardState.Running or PortForwardState.Stopping))
         {
             return OperationResult.Failure(new SshError(
                 SshErrorKind.Validation,
@@ -93,7 +109,27 @@ public sealed class PortForwardAppService
 
     public async Task<OperationResult<PortForwardInstanceId>> StartAsync(
         PortForwardProfile forwardProfile,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, SshSessionInstanceId? session = null)
+    {
+        var gate = _locks.GetOrAdd(forwardProfile.Id, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var list = await _runtime.ListAsync(cancellationToken).ConfigureAwait(false);
+            if (!list.Succeeded) return OperationResult<PortForwardInstanceId>.Failure(list.Error!);
+            foreach (var row in list.Value!.Where(row => row.PortForwardProfileId == forwardProfile.Id))
+            {
+                if (row.State == PortForwardState.Running) return OperationResult<PortForwardInstanceId>.Success(row.InstanceId);
+                var stopped = await _runtime.StopAsync(row.InstanceId, cancellationToken).ConfigureAwait(false);
+                if (!stopped.Succeeded) return OperationResult<PortForwardInstanceId>.Failure(stopped.Error!);
+            }
+            return await StartCoreAsync(forwardProfile, session, cancellationToken).ConfigureAwait(false);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task<OperationResult<PortForwardInstanceId>> StartCoreAsync(PortForwardProfile forwardProfile,
+        SshSessionInstanceId? session, CancellationToken cancellationToken)
     {
         var validation = ValidateProfile(forwardProfile);
         if (!validation.Succeeded)
@@ -101,12 +137,21 @@ public sealed class PortForwardAppService
             return OperationResult<PortForwardInstanceId>.Failure(validation.Error!);
         }
 
+        var instanceId = PortForwardInstanceId.New();
+        var admission = _references.BeginUse((forwardProfile.ProfileId,
+            new ProfileReference(ProfileReferenceKind.ForwardInstance, instanceId.Value, forwardProfile.Name)));
+        if (!admission.Succeeded) return OperationResult<PortForwardInstanceId>.Failure(admission.Error!);
+        using var pending = admission.Value;
         var profile = await _profiles.GetAsync(forwardProfile.ProfileId, cancellationToken).ConfigureAwait(false);
         if (!profile.Succeeded || profile.Value is null)
         {
             return OperationResult<PortForwardInstanceId>.Failure(
                 profile.Error ?? ApplicationErrors.NotFound("SSH profile was not found.", forwardProfile.ProfileId.Value.ToString()));
         }
+
+        if (forwardProfile.Lifetime == PortForwardLifetime.Session)
+            return session is { } id ? await _runtime.StartOnSessionAsync(forwardProfile, id, cancellationToken, instanceId).ConfigureAwait(false)
+                : OperationResult<PortForwardInstanceId>.Failure(new SshError(SshErrorKind.Validation, "Connect to the host first."));
 
         var route = await _routePlanner.PlanAsync(new ConnectionRoutePlanningRequest(profile.Value), cancellationToken)
             .ConfigureAwait(false);
@@ -115,7 +160,23 @@ public sealed class PortForwardAppService
             return OperationResult<PortForwardInstanceId>.Failure(route.Error!);
         }
 
-        return await _runtime.StartAsync(forwardProfile, route.Value, cancellationToken).ConfigureAwait(false);
+        return await _runtime.StartAsync(forwardProfile, route.Value, cancellationToken, instanceId).ConfigureAwait(false);
+    }
+
+    public async Task<OperationResult> RestoreSessionRulesAsync(SshSessionInstanceId previous, SshSessionInstanceId current, CancellationToken token)
+    {
+        var rows = await _runtime.ListAsync(token).ConfigureAwait(false);
+        var rules = await _forwards.ListAsync(token).ConfigureAwait(false);
+        if (!rows.Succeeded || !rules.Succeeded) return OperationResult.Failure((rows.Error ?? rules.Error)!);
+        SshError? error = null;
+        foreach (var row in rows.Value!.Where(row => row.SessionId == previous))
+        {
+            var rule = rules.Value!.FirstOrDefault(r => r.Id == row.PortForwardProfileId && r.Lifetime == PortForwardLifetime.Session);
+            if (rule is null) continue;
+            var result = await StartAsync(rule, token, current).ConfigureAwait(false);
+            error ??= result.Error;
+        }
+        return error is null ? OperationResult.Success() : OperationResult.Failure(error);
     }
 
     public Task<OperationResult> StopAsync(PortForwardInstanceId instanceId, CancellationToken cancellationToken)
@@ -130,6 +191,9 @@ public sealed class PortForwardAppService
 
     private static OperationResult ValidateProfile(PortForwardProfile profile)
     {
+        if (!Enum.IsDefined(profile.Kind) || !Enum.IsDefined(profile.Lifetime) ||
+            profile.Lifetime == PortForwardLifetime.Session && profile.StartWithApplication)
+            return OperationResult.Failure(new SshError(SshErrorKind.Validation, "Invalid forwarding type or lifetime."));
         if (string.IsNullOrWhiteSpace(profile.Name))
         {
             return OperationResult.Failure(new SshError(

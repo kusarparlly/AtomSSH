@@ -8,34 +8,44 @@ using AtomSSH.Core.ValueObjects;
 
 namespace AtomSSH.Session.Connections;
 
-public sealed class FakeSshSessionRuntime : ISshSessionRuntime, ISshSessionFactory
+public sealed class FakeSshSessionRuntime(IApplicationSettingsRepository? settings = null, ISshProfileRepository? profiles = null) : ISshSessionRuntime, ISshSessionFactory
 {
+    private readonly Terminal.ChannelSettingsReader _channelSettings = new(settings, profiles);
     private readonly ConcurrentDictionary<SshSessionInstanceId, FakeSessionState> _sessions = new();
-
-    public Task<OperationResult<SshSessionInstanceId>> OpenTerminalAsync(
-        SshProfile profile,
-        ConnectionRoute route,
-        CancellationToken cancellationToken)
-    {
-        return OpenAsync(profile, route, cancellationToken);
-    }
 
     public Task<OperationResult<SshSessionInstanceId>> OpenAsync(
         SshProfile profile,
         ConnectionRoute route,
         CancellationToken cancellationToken)
     {
-        var sessionId = SshSessionInstanceId.New();
-        _sessions[sessionId] = new FakeSessionState(profile.Id, route, new FakeTerminalChannel(sessionId));
-        return Task.FromResult(OperationResult<SshSessionInstanceId>.Success(sessionId));
+        return OpenTerminalAsync(profile, route, cancellationToken);
+    }
+
+    public async Task<OperationResult<SshSessionInstanceId>> OpenTerminalAsync(
+        SshProfile profile,
+        ConnectionRoute route,
+        CancellationToken cancellationToken, SshSessionInstanceId? requestedId = null)
+    {
+        var sessionId = requestedId ?? SshSessionInstanceId.New();
+        var options = await _channelSettings.ReadAsync(profile.TerminalProfile, cancellationToken).ConfigureAwait(false);
+        if (!options.Succeeded) return OperationResult<SshSessionInstanceId>.Failure(options.Error!);
+        var state = new FakeSessionState(profile.Id, route, profile.TerminalProfile);
+        var primary = new FakeTerminalChannel(sessionId, options.Value);
+        state.Channels.Add(primary.Id, primary);
+        if (!_sessions.TryAdd(sessionId, state))
+            return OperationResult<SshSessionInstanceId>.Failure(new(SshErrorKind.Internal, "SSH session could not be registered."));
+        return OperationResult<SshSessionInstanceId>.Success(sessionId);
     }
 
     public Task<OperationResult<ITerminalChannel>> GetTerminalChannelAsync(
         SshSessionInstanceId sessionId,
         CancellationToken cancellationToken)
     {
-        return Task.FromResult(_sessions.TryGetValue(sessionId, out var state)
-            ? OperationResult<ITerminalChannel>.Success(state.TerminalChannel)
+        FakeTerminalChannel? primary = null;
+        if (_sessions.TryGetValue(sessionId, out var state))
+            lock (state) primary = state.Channels.Values.FirstOrDefault();
+        return Task.FromResult(primary is not null
+            ? OperationResult<ITerminalChannel>.Success(primary)
             : OperationResult<ITerminalChannel>.Failure(new SshError(
                 SshErrorKind.Validation,
                 "SSH session was not found.",
@@ -50,7 +60,7 @@ public sealed class FakeSshSessionRuntime : ISshSessionRuntime, ISshSessionFacto
             ? OperationResult<SshSessionSnapshot>.Success(new SshSessionSnapshot(
                 sessionId,
                 state.ProfileId,
-                SshSessionState.Connected))
+                SshSessionState.Connected, Route: state.Route))
             : OperationResult<SshSessionSnapshot>.Failure(new SshError(
                 SshErrorKind.Validation,
                 "SSH session was not found.",
@@ -60,7 +70,7 @@ public sealed class FakeSshSessionRuntime : ISshSessionRuntime, ISshSessionFacto
     public Task<OperationResult<IReadOnlyList<SshSessionSnapshot>>> ListSnapshotsAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<SshSessionSnapshot> snapshots = _sessions
-            .Select(pair => new SshSessionSnapshot(pair.Key, pair.Value.ProfileId, SshSessionState.Connected))
+            .Select(pair => new SshSessionSnapshot(pair.Key, pair.Value.ProfileId, SshSessionState.Connected, Route: pair.Value.Route))
             .ToArray();
         return Task.FromResult(OperationResult<IReadOnlyList<SshSessionSnapshot>>.Success(snapshots));
     }
@@ -71,21 +81,55 @@ public sealed class FakeSshSessionRuntime : ISshSessionRuntime, ISshSessionFacto
         return Task.FromResult(OperationResult.Success());
     }
 
-    private sealed record FakeSessionState(
-        SshProfileId ProfileId,
-        ConnectionRoute Route,
-        FakeTerminalChannel TerminalChannel);
+    public async Task<OperationResult<ITerminalChannel>> OpenTerminalChannelAsync(SshSessionInstanceId id, TerminalSize size, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_sessions.TryGetValue(id, out var state))
+        {
+            var options = await _channelSettings.ReadAsync(state.OriginalOverrides, token, state.ProfileId).ConfigureAwait(false);
+            if (!options.Succeeded) return OperationResult<ITerminalChannel>.Failure(options.Error!);
+            lock (state)
+            {
+                if (_sessions.ContainsKey(id))
+                {
+                    var channel = new FakeTerminalChannel(id, options.Value);
+                    state.Channels.Add(channel.Id, channel);
+                    return OperationResult<ITerminalChannel>.Success(channel);
+                }
+            }
+        }
+        return OperationResult<ITerminalChannel>.Failure(new SshError(SshErrorKind.Validation, "SSH session was not found."));
+    }
+
+    public Task<OperationResult> CloseTerminalChannelAsync(SshSessionInstanceId id, TerminalChannelId channel, CancellationToken token)
+    {
+        if (_sessions.TryGetValue(id, out var state))
+            lock (state)
+            {
+                state.Channels.Remove(channel);
+                if (state.Channels.Count == 0) _sessions.TryRemove(id, out _);
+            }
+        return Task.FromResult(OperationResult.Success());
+    }
+
+    private sealed record FakeSessionState(SshProfileId ProfileId, ConnectionRoute Route, TerminalProfile? OriginalOverrides)
+    {
+        public Dictionary<TerminalChannelId, FakeTerminalChannel> Channels { get; } = [];
+    }
 
     public sealed class FakeTerminalChannel : ITerminalChannel
     {
+        public TerminalChannelId Id { get; } = TerminalChannelId.New();
         private readonly List<byte> _input = new();
 
-        public FakeTerminalChannel(SshSessionInstanceId sessionId)
+        public FakeTerminalChannel(SshSessionInstanceId sessionId, TerminalChannelSettings? settings = null)
         {
             SessionId = sessionId;
+            Settings = settings ?? TerminalChannelSettings.Resolve(null, null);
         }
 
         public SshSessionInstanceId SessionId { get; }
+        public TerminalChannelSettings Settings { get; }
 
         public TerminalSize LastSize { get; private set; } = new(80, 24);
 

@@ -1,0 +1,121 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="using:AtomUI.Desktop.Controls"
+    x:Class="AtomSSH.Desktop.Network.ProxyPane">
+  <Grid Margin="16" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+    <DockPanel>
+      <ui:Button Name="NewProxyButton" DockPanel.Dock="Right" ButtonType="Primary" Content="{DynamicResource NewProxy}" Click="New"/>
+      <ui:LineEdit Name="SearchBox" Width="240" HorizontalAlignment="Left" PlaceholderText="{DynamicResource SearchProxy}" TextChanged="SearchChanged"/>
+    </DockPanel>
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <ui:ScrollViewer>
+        <StackPanel Spacing="12">
+          <Border Background="{DynamicResource SelectedSurface}" CornerRadius="6" Padding="10">
+            <TextBlock Text="{DynamicResource ProxyIntro}" Foreground="{DynamicResource SelectedInk}" TextWrapping="Wrap"/>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="heading" Text="{DynamicResource ProxyAssets}"/>
+              <ui:ListBox Name="Assets" SelectionChanged="Selected"/>
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <TextBlock FontWeight="SemiBold" Text="{DynamicResource ChainPosition}"/>
+              <WrapPanel>
+                <Border Margin="0,2,6,2" Padding="9,5" CornerRadius="5" Background="{DynamicResource SubtleSurface}">
+                  <TextBlock Text="{DynamicResource Machine}"/>
+                </Border>
+                <TextBlock Text="→" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <Border Margin="0,2,6,2" Padding="9,5" CornerRadius="5" Background="{DynamicResource SubtleSurface}">
+                  <TextBlock Text="{DynamicResource NavProxy}"/>
+                </Border>
+                <TextBlock Text="→" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <Border Margin="0,2,6,2" Padding="9,5" CornerRadius="5" Background="{DynamicResource SubtleSurface}">
+                  <TextBlock Text="{DynamicResource JumpHost}"/>
+                </Border>
+                <TextBlock Text="→" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <Border Margin="0,2,6,2" Padding="9,5" CornerRadius="5" Background="{DynamicResource SubtleSurface}">
+                  <TextBlock Text="{DynamicResource Destination}"/>
+                </Border>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <ui:Expander Header="{DynamicResource PreviewRoute}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{DynamicResource ProxyDestination}"/>
+              <ui:ComboBox Name="Target" SelectionChanged="TargetChanged"/>
+              <ui:ComboBox Name="Binding"/>
+              <ui:Button Content="{DynamicResource BindProxy}" Click="BindHost"/>
+              <TextBlock Text="{DynamicResource JumpHost}"/>
+              <ui:ComboBox Name="Jump"/>
+              <ui:Button Content="{DynamicResource Save}" Click="SaveJump"/>
+              <WrapPanel>
+                <ui:Button Content="{DynamicResource PreviewRoute}" Click="PreviewOnce"/>
+                <ui:Button Content="{DynamicResource RouteOnce}" Click="OpenOnce"/>
+              </WrapPanel>
+              <TextBlock Text="{DynamicResource Inventory}" FontWeight="Bold"/>
+              <ui:ComboBox Name="Spaces" SelectionChanged="PickSpace"/>
+              <ui:LineEdit Name="SpaceName" PlaceholderText="{DynamicResource NetworkSpace}"/>
+              <WrapPanel>
+                <ui:Button Content="{DynamicResource NewItem}" Click="AddSpace"/>
+                <ui:Button Content="{DynamicResource DeleteFile}" Click="RemoveSpace"/>
+              </WrapPanel>
+              <ui:ComboBox Name="Nodes"/>
+              <TextBlock Text="{DynamicResource NetworkRole}"/>
+              <ui:ComboBox Name="Roles"/>
+              <WrapPanel>
+                <ui:Button Content="{DynamicResource AddNode}" Click="AddNode"/>
+                <ui:Button Content="{DynamicResource RemoveNode}" Click="RemoveNode"/>
+                <ui:Button Content="{DynamicResource OpenTerminal}" Click="OpenNode"/>
+              </WrapPanel>
+            </StackPanel>
+          </ui:Expander>
+        </StackPanel>
+      </ui:ScrollViewer>
+      <Border Grid.Column="1" Classes="card" Width="290" HorizontalAlignment="Right" Name="ProxyDrawer" IsVisible="False">
+        <Grid RowDefinitions="*,Auto" RowSpacing="8">
+          <ui:ScrollViewer>
+            <StackPanel Spacing="8">
+              <DockPanel>
+                <ui:Button DockPanel.Dock="Right" Content="×" Click="CloseDrawer"/>
+                <TextBlock Name="EditorTitle" FontWeight="Bold"/>
+              </DockPanel>
+              <TextBlock Text="{DynamicResource CredType}"/>
+              <ui:Segmented Name="Protocol"/>
+              <TextBlock Text="{DynamicResource Name}"/>
+              <ui:LineEdit Name="Label"/>
+              <TextBlock Text="{DynamicResource Address}"/>
+              <ui:LineEdit Name="Address" PlaceholderText="{DynamicResource Address}"/>
+              <TextBlock Text="{DynamicResource Port}"/>
+              <ui:LineEdit Name="Port" PlaceholderText="{DynamicResource Port}"/>
+              <TextBlock Text="{DynamicResource User}"/>
+              <ui:LineEdit Name="Login" PlaceholderText="{DynamicResource User}"/>
+              <TextBlock Text="{DynamicResource Credential}"/>
+              <ui:ComboBox Name="Secret"/>
+              <TextBlock Text="{DynamicResource ProxyDestination}"/>
+              <ui:ComboBox ItemsSource="{Binding ItemsSource, ElementName=Target}"
+                  SelectedIndex="{Binding SelectedIndex, ElementName=Target, Mode=TwoWay}"/>
+              <WrapPanel>
+                <ui:Button Content="{DynamicResource TestRoute}" Click="Test"/>
+                <ui:Button Content="{DynamicResource DeleteFile}" Click="ReviewDelete"/>
+              </WrapPanel>
+              <StackPanel Name="Review" IsVisible="False" Spacing="5">
+                <TextBlock Name="Impact" TextWrapping="Wrap"/>
+                <TextBlock Text="{DynamicResource ReplaceWith}"/>
+                <ui:ComboBox Name="Replacement"/>
+                <WrapPanel>
+                  <ui:Button Content="{DynamicResource ConfirmAction}" Click="Delete"/>
+                  <ui:Button Content="{DynamicResource Cancel}" Click="CancelDelete"/>
+                </WrapPanel>
+              </StackPanel>
+              <ui:Button Content="{DynamicResource CopyItem}" Click="Copy"/>
+            </StackPanel>
+          </ui:ScrollViewer>
+          <ui:Button Grid.Row="1" HorizontalAlignment="Stretch" ButtonType="Primary" Content="{DynamicResource SaveProxy}" Click="Save"/>
+        </Grid>
+      </Border>
+    </Grid>
+    <TextBlock Grid.Row="2" Name="Feedback" TextWrapping="Wrap"/>
+  </Grid>
+</UserControl>

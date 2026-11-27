@@ -1,0 +1,143 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="using:AtomUI.Desktop.Controls"
+    x:Class="AtomSSH.Desktop.Hosts.VaultPane">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="12">
+    <WrapPanel Classes="actions">
+      <ui:LineEdit Name="CredentialSearch" Width="230" PlaceholderText="{DynamicResource SearchCredential}" TextChanged="SearchChanged"/>
+      <ui:Button Name="NewCredentialButton" ButtonType="Primary" Content="{DynamicResource CredentialCreate}" Click="NewCredential"/>
+      <ui:Button Content="{DynamicResource ImportAction}" Click="StartImport"/>
+    </WrapPanel>
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+      <ui:ScrollViewer>
+        <StackPanel Spacing="12">
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <TextBlock Name="VaultState" FontWeight="Bold"/>
+              <TextBlock Classes="secondary" TextWrapping="Wrap" Text="{DynamicResource VaultStorage}"/>
+              <ui:Expander Header="{DynamicResource VaultProtection}">
+                <StackPanel Spacing="6">
+                  <ui:TextBox Name="Master" PasswordChar="●" PlaceholderText="{DynamicResource VaultPassword}"/>
+                  <WrapPanel>
+                    <ui:Button Content="{DynamicResource SetPassword}" Click="SetPassword"/>
+                    <ui:Button Content="{DynamicResource DisablePassword}" Click="DisablePassword"/>
+                    <ui:Button Content="{DynamicResource UnlockVault}" Click="Unlock"/>
+                    <ui:Button Content="{DynamicResource LockVault}" Click="Lock"/>
+                  </WrapPanel>
+                  <TextBlock Text="{DynamicResource IdleMinutes}"/>
+                  <ui:LineEdit Name="Idle" LostFocus="SetIdle"/>
+                  <ui:Button Content="{DynamicResource RebuildVault}" Click="ReviewReset"/>
+                  <StackPanel Name="ResetReview" IsVisible="False">
+                    <TextBlock Name="Impact" TextWrapping="Wrap"/>
+                    <WrapPanel>
+                      <ui:Button Content="{DynamicResource ConfirmDelete}" Click="Reset"/>
+                      <ui:Button Content="{DynamicResource Cancel}" Click="CancelReset"/>
+                    </WrapPanel>
+                  </StackPanel>
+                </StackPanel>
+              </ui:Expander>
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <DockPanel>
+                <TextBlock Name="EntryCount" DockPanel.Dock="Right"/>
+                <TextBlock FontWeight="SemiBold" Text="{DynamicResource CredentialList}"/>
+              </DockPanel>
+              <ui:ListBox Name="Entry" SelectionChanged="EntryChanged">
+                <ui:ListBox.ItemTemplate>
+                  <DataTemplate x:CompileBindings="False">
+                    <StackPanel Margin="2,5" Spacing="3">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                      <TextBlock Classes="secondary" Text="{Binding Detail}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </ui:ListBox.ItemTemplate>
+              </ui:ListBox>
+              <TextBlock Name="EmptyEntries" Classes="secondary" Text="{DynamicResource NoCredentials}"/>
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="5">
+              <TextBlock Text="{DynamicResource VaultSources}" FontWeight="SemiBold"/>
+              <TextBlock Text="{DynamicResource VaultSourceHelp}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <ui:Expander Header="{DynamicResource KnownHosts}">
+            <StackPanel Spacing="6">
+              <ui:ComboBox Name="Trusted" SelectionChanged="TrustChanged"/>
+              <TextBlock Name="ServerKey" TextWrapping="Wrap"/>
+              <ui:Button Content="{DynamicResource ForgetKey}" Click="Forget"/>
+            </StackPanel>
+          </ui:Expander>
+        </StackPanel>
+      </ui:ScrollViewer>
+      <Border Grid.Column="1" HorizontalAlignment="Right" Name="CredentialDrawer" Classes="card" Width="310" IsVisible="False">
+        <Grid RowDefinitions="*,Auto" RowSpacing="8">
+          <ui:ScrollViewer>
+            <StackPanel Spacing="10">
+              <DockPanel>
+                <ui:Button DockPanel.Dock="Right" Content="×" Click="Dismiss"/>
+                <TextBlock Name="DrawerTitle" FontWeight="SemiBold"/>
+              </DockPanel>
+              <StackPanel Name="CreateForm" Spacing="7">
+                <TextBlock Text="{DynamicResource CredType}"/>
+                <ui:Segmented Name="CreateType" SelectionChanged="ChangeType"/>
+                <TextBlock Text="{DynamicResource Name}"/>
+                <ui:LineEdit Name="Label"/>
+                <StackPanel Name="PasswordForm" Spacing="6">
+                  <ui:TextBox Name="NewSecret" PasswordChar="●" PlaceholderText="{DynamicResource Password}"/>
+                </StackPanel>
+                <StackPanel Name="KeyForm" Spacing="7">
+                  <TextBlock Text="{DynamicResource SourceKey}"/>
+                  <WrapPanel Classes="actions">
+                    <ui:Button Content="{DynamicResource PasteText}" Click="UsePaste"/>
+                    <ui:Button Content="{DynamicResource UploadKey}" Click="PickFile"/>
+                  </WrapPanel>
+                  <TextBlock Name="FileName" TextWrapping="Wrap"/>
+                  <ui:TextBox Name="PasteKey"
+                      MinHeight="72"
+                      PasswordChar="●"
+                      AcceptsReturn="True"
+                      PlaceholderText="{DynamicResource SecretPaste}"
+                      TextChanged="Invalidate"/>
+                  <ui:TextBox Name="Phrase" PasswordChar="●" PlaceholderText="{DynamicResource KeyPassphrase}" TextChanged="Invalidate"/>
+                  <ui:CheckBox Name="Remember" Content="{DynamicResource RememberPhrase}"/>
+                  <ui:Button Content="{DynamicResource Preview}" Click="Preview"/>
+                  <TextBlock Name="KeyInfo" TextWrapping="Wrap"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Name="EditForm" Spacing="7">
+                <ui:LineEdit Name="EntryName" PlaceholderText="{DynamicResource Name}"/>
+                <ui:TextBox Name="EntryPassword" PasswordChar="●" PlaceholderText="{DynamicResource ChangePasswordMaterial}"/>
+                <WrapPanel>
+                  <ui:Button Content="{DynamicResource Save}" Click="SaveEntry"/>
+                  <ui:Button Content="{DynamicResource ReviewRemoval}" Click="ReviewEntry"/>
+                </WrapPanel>
+                <StackPanel Name="EntryReview" IsVisible="False">
+                  <TextBlock Name="Usage" TextWrapping="Wrap"/>
+                  <ui:Button Content="{DynamicResource ConfirmDelete}" Click="DeleteEntry"/>
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </ui:ScrollViewer>
+          <StackPanel Grid.Row="1" IsVisible="{Binding IsVisible, ElementName=CreateForm}">
+            <ui:Button Name="ImportButton"
+                HorizontalAlignment="Stretch"
+                IsVisible="{Binding IsVisible, ElementName=KeyForm}"
+                IsEnabled="False"
+                ButtonType="Primary"
+                Content="{DynamicResource VaultSave}"
+                Click="Import"/>
+            <ui:Button HorizontalAlignment="Stretch"
+                IsVisible="{Binding IsVisible, ElementName=PasswordForm}"
+                ButtonType="Primary"
+                Content="{DynamicResource VaultSave}"
+                Click="CreatePassword"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+    <TextBlock Grid.Row="2" Name="Feedback" TextWrapping="Wrap"/>
+  </Grid>
+</UserControl>

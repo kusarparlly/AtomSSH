@@ -1,0 +1,100 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="using:AtomUI.Desktop.Controls"
+    x:Class="AtomSSH.Desktop.PortForwarding.ForwardPane">
+  <Grid Margin="12" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+    <WrapPanel Classes="actions">
+      <ui:LineEdit Name="SearchRules" Width="165" PlaceholderText="{DynamicResource ForwardFilter}" TextChanged="SearchChanged"/>
+      <ui:Button ButtonType="Primary" Name="NewButton" Content="{DynamicResource NewRule}" Click="NewRule"/>
+      <ui:ComboBox Name="KindFilter" SelectionChanged="FilterChanged"/>
+      <ui:Button Name="StartAllButton" Content="{DynamicResource StartAll}" Click="BatchRules"/>
+      <ui:Button Content="{DynamicResource StopAll}" Click="BatchRules"/>
+    </WrapPanel>
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <ui:ScrollViewer>
+        <StackPanel Spacing="10">
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Name="RuleCount" Classes="secondary"/>
+                <TextBlock Text="{DynamicResource ForwardRules}" FontWeight="Bold"/>
+              </DockPanel>
+              <StackPanel Name="Rules" Spacing="6"/>
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <TextBlock FontWeight="Bold" Text="{DynamicResource ForwardGuide}" TextWrapping="Wrap"/>
+              <WrapPanel>
+                <Border Padding="8" Margin="0,0,6,6" Width="172" CornerRadius="5" Background="{DynamicResource SubtleSurface}">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{DynamicResource LocalForward}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{DynamicResource PortTypeLocalHelp}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Border>
+                <Border Padding="8" Margin="0,0,6,6" Width="172" CornerRadius="5" Background="{DynamicResource SubtleSurface}">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{DynamicResource DynamicForward}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{DynamicResource PortTypeSocksHelp}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Border>
+                <Border Padding="8" Margin="0,0,6,6" Width="172" CornerRadius="5" Background="{DynamicResource SubtleSurface}">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{DynamicResource RemoteForward}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{DynamicResource PortTypeRemoteHelp}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Border>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ui:ScrollViewer>
+      <Border Grid.Column="1" Name="RuleDrawer" IsVisible="{Binding IsVisible, ElementName=Editor}" Width="280" HorizontalAlignment="Right" Classes="card">
+        <Grid RowDefinitions="*,Auto" RowSpacing="8">
+          <ui:ScrollViewer>
+            <StackPanel Name="Editor" IsVisible="False" Spacing="8">
+              <DockPanel>
+                <ui:Button DockPanel.Dock="Right" Content="×" Click="Dismiss"/>
+                <TextBlock Name="RuleTitle" FontWeight="Bold"/>
+              </DockPanel>
+              <ui:LineEdit Name="RuleName" PlaceholderText="{DynamicResource Name}"/>
+              <TextBlock FontWeight="SemiBold" Text="{DynamicResource SelectType}"/>
+              <ui:ListBox Name="Kind" SelectionChanged="KindChanged"/>
+              <TextBlock FontWeight="SemiBold" Text="{DynamicResource Parameters}"/>
+              <TextBlock Text="{DynamicResource LocalBind}"/>
+              <Grid ColumnDefinitions="*,90" ColumnSpacing="6">
+                <ui:LineEdit Name="LocalAddress"/>
+                <ui:LineEdit Grid.Column="1" Name="LocalPort"/>
+              </Grid>
+              <StackPanel Name="RemoteFields">
+                <TextBlock Text="{DynamicResource RemoteBind}"/>
+                <Grid ColumnDefinitions="*,90" ColumnSpacing="6">
+                  <ui:LineEdit Name="RemoteAddress"/>
+                  <ui:LineEdit Grid.Column="1" Name="RemotePort"/>
+                </Grid>
+              </StackPanel>
+              <TextBlock FontWeight="SemiBold" Text="{DynamicResource BindSession}"/>
+              <ui:ComboBox Name="Host"/>
+              <TextBlock Text="{DynamicResource LifetimeLabel}"/>
+              <ui:Segmented Name="Lifetime" SelectionChanged="KindChanged"/>
+              <ui:ComboBox Name="SessionChoice" PlaceholderText="{DynamicResource ChooseForwardSession}" IsVisible="False"/>
+              <ui:CheckBox Name="AutoStart" Content="{DynamicResource AutoForward}"/>
+              <WrapPanel>
+                <ui:Button Name="SaveButton" Content="{DynamicResource Save}" Click="SaveRule"/>
+                <ui:Button Content="{DynamicResource DeleteFile}" Click="DeleteRule"/>
+                <ui:Button Name="Toggle" Click="ToggleRule" IsVisible="{Binding IsEnabled, RelativeSource={RelativeSource Self}}"/>
+              </WrapPanel>
+            </StackPanel>
+          </ui:ScrollViewer>
+          <ui:Button Grid.Row="1"
+              HorizontalAlignment="Stretch"
+              Name="SaveStartButton"
+              ButtonType="Primary"
+              Content="{DynamicResource SaveStart}"
+              Click="SaveRule"/>
+        </Grid>
+      </Border>
+    </Grid>
+    <TextBlock Grid.Row="2" Name="Feedback" TextWrapping="Wrap"/>
+  </Grid>
+</UserControl>

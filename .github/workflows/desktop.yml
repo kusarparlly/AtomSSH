@@ -1,0 +1,99 @@
+name: Desktop
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-latest
+            rid: osx-arm64
+          - os: ubuntu-latest
+            rid: linux-x64
+    runs-on: ${{ matrix.os }}
+    env:
+      ATOMSSH_SSH_FIXTURE_PYTHON: python
+      ATOMSSH_NATIVE_KEYCHAIN_TEST: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.ATOMSSH_SUBMODULES_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install asyncssh==2.24.1
+      - run: dotnet restore AtomSSH.slnx
+      - run: dotnet build AtomSSH.slnx -c Release --no-restore
+      - name: Prepare an isolated macOS runner keychain
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          keychain="$RUNNER_TEMP/atomssh-ci.keychain-db"
+          pass="$(uuidgen)"
+          security create-keychain -p "$pass" "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+      - name: Test on Windows and macOS
+        if: runner.os != 'Linux'
+        env:
+          ATOMSSH_NATIVE_UI_TEST: ${{ runner.os == 'Windows' && '1' || '0' }}
+        run: dotnet test AtomSSH.slnx -c Release --no-build
+      - name: Exercise the native macOS window and SSH credentials on the AppKit main thread
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: dotnet tests/AtomSSH.Desktop.Tests/bin/Release/net10.0/AtomSSH.Desktop.Tests.dll --native-window
+      - name: Prepare Linux desktop services
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gnome-keyring libsecret-1-0 libice6 libsm6 xvfb
+      - name: Test with an isolated Linux keyring and display
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          dbus-run-session -- xvfb-run -a bash -eu -c '
+            export ATOMSSH_NATIVE_UI_TEST=1
+            export XDG_DATA_HOME="$(mktemp -d)"
+            eval "$(echo ci-test-only | gnome-keyring-daemon --unlock --components=secrets)"
+            dotnet test AtomSSH.slnx -c Release --no-build
+          '
+      - run: dotnet publish src/AtomSSH.Desktop -c Release -r ${{ matrix.rid }} --self-contained true -o artifacts/desktop
+      - name: Package desktop launcher and resources
+        run: python eng/package-desktop.py ${{ matrix.rid }} artifacts/desktop artifacts/packages
+      - name: Exercise the published Windows window
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $unpacked = Join-Path $env:RUNNER_TEMP 'published-windows'
+          Expand-Archive -LiteralPath artifacts/packages/AtomSSH-win-x64.zip -DestinationPath $unpacked
+          $env:ATOMSSH_PUBLISHED_WINDOWS_LAUNCHER = Join-Path $unpacked 'AtomSSH/AtomSSH.Desktop.exe'
+          $env:ATOMSSH_NATIVE_UI_TEST = '1'
+          dotnet vstest tests/AtomSSH.Desktop.Tests/bin/Release/net10.0/AtomSSH.Desktop.Tests.dll --Tests:ClosingMainWindowStopsHostBeforeDispatcherExits
+      - name: Exercise the published macOS window
+        if: runner.os == 'macOS'
+        run: |
+          tar -xzf artifacts/packages/AtomSSH-osx-arm64.tar.gz -C "$RUNNER_TEMP"
+          swift tests/AtomSSH.Desktop.Tests/Fixtures/macos_window_smoke.swift "$RUNNER_TEMP/AtomSSH.app/Contents/MacOS/AtomSSH.Desktop"
+      - name: Exercise the published Linux window
+        if: runner.os == 'Linux'
+        run: |
+          tar -xzf artifacts/packages/AtomSSH-linux-x64.tar.gz -C "$RUNNER_TEMP"
+          dbus-run-session -- xvfb-run -a python tests/AtomSSH.Desktop.Tests/Fixtures/linux_window_smoke.py "$RUNNER_TEMP/AtomSSH/AtomSSH.Desktop"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AtomSSH-${{ runner.os }}-${{ runner.arch }}
+          path: artifacts/packages/

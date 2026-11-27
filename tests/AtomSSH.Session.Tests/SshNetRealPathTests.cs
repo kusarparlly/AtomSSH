@@ -48,6 +48,24 @@ public sealed class SshNetRealPathTests
     }
 
     [Fact]
+    public void PrivateKeyPreviewDistinguishesMissingOrRejectedPassphraseFromMalformedKey()
+    {
+        using var rsa = RSA.Create(2048);
+        var phrase = Guid.NewGuid().ToString("N");
+        var pem = rsa.ExportEncryptedPkcs8PrivateKeyPem(phrase,
+            new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 10000));
+        var inspector = new PrivateKeyInspector();
+        Assert.True(inspector.Inspect(pem, null).Error?.RequiresPrivateKeyPassphrase);
+        Assert.True(inspector.Inspect(pem, "incorrect").Error?.RequiresPrivateKeyPassphrase);
+        var decrypted = inspector.Inspect(pem, phrase);
+        Assert.True(decrypted.Succeeded);
+        Assert.Equal(inspector.Inspect(rsa.ExportRSAPrivateKeyPem(), null).Value, decrypted.Value);
+        var malformed = PemEncoding.WriteString("ENCRYPTED PRIVATE KEY", [0x30, 0x00]);
+        var error = Assert.IsType<SshError>(inspector.Inspect(malformed, null).Error);
+        Assert.False(error.RequiresPrivateKeyPassphrase);
+    }
+
+    [Fact]
     public void SshNetConnectionInfoFactoryRejectsPassphraselessKeyForPassphraseProfile()
     {
         using var rsa = RSA.Create(2048);
@@ -277,6 +295,9 @@ public sealed class SshNetRealPathTests
         {
             return Task.FromResult(OperationResult<KnownHostEntry?>.Success(null));
         }
+
+        public Task<OperationResult<KnownHostEntry>> ConfirmAsync(HostKeyObservation observation, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<OperationResult> SaveAsync(KnownHostEntry entry, CancellationToken cancellationToken)
         {

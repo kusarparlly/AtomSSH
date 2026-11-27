@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <AtomUIDesktopVersion>6.0.8</AtomUIDesktopVersion>
+    <AvaloniaDesktopVersion>12.0.5</AvaloniaDesktopVersion>
+  </PropertyGroup>
+</Project>

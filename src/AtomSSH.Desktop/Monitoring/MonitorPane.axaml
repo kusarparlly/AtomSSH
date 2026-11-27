@@ -1,0 +1,89 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="using:AtomUI.Desktop.Controls"
+    x:Class="AtomSSH.Desktop.Monitoring.MonitorPane">
+  <Grid Margin="16" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
+    <WrapPanel Classes="actions">
+      <TextBlock Text="{DynamicResource MonitorPanels}" FontSize="19" FontWeight="SemiBold" Margin="0,3,12,4"/>
+      <ui:ComboBox Name="Panels" MinWidth="100" PlaceholderText="{DynamicResource MonitorPanels}" SelectionChanged="Pick"/>
+      <ui:ComboBox Name="GroupChoice" PlaceholderText="{DynamicResource Groups}" SelectionChanged="SortChanged"/>
+      <ui:ComboBox Name="Sort" PlaceholderText="{DynamicResource MetricOrder}" SelectionChanged="SortChanged"/>
+      <ui:Button Name="PauseButton" Content="{DynamicResource PauseSampling}" Click="ToggleSampling"/>
+      <ui:Button Name="PanelSettingsButton" Content="{DynamicResource PanelSettings}" Click="Settings"/>
+      <ui:Button Name="NewPanelButton" ButtonType="Primary" Content="{DynamicResource NewPanel}" Click="New"/>
+    </WrapPanel>
+    <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+      <Border Grid.Column="0" Classes="card" Padding="12,8">
+        <StackPanel>
+          <TextBlock Name="TotalHosts" FontWeight="SemiBold" FontSize="21"/>
+          <TextBlock Classes="secondary" Text="{DynamicResource MonitoredHosts}"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Classes="card" Padding="12,8">
+        <StackPanel>
+          <TextBlock Name="OnlineHosts" FontWeight="SemiBold" FontSize="21"/>
+          <TextBlock Classes="secondary" Text="{DynamicResource Online}"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="2" Classes="card" Padding="12,8">
+        <StackPanel>
+          <TextBlock Name="OfflineHosts" FontWeight="SemiBold" FontSize="21"/>
+          <TextBlock Classes="secondary" Text="{DynamicResource Offline}"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="3" Classes="card" Padding="12,8">
+        <StackPanel>
+          <TextBlock Name="Latency" FontWeight="SemiBold" FontSize="21"/>
+          <TextBlock Classes="secondary" Text="{DynamicResource AvgDelay}"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2">
+      <ui:ScrollViewer>
+        <WrapPanel Name="Metrics"/>
+      </ui:ScrollViewer>
+      <TextBlock Classes="secondary" Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"/>
+    </Grid>
+    <Border Grid.Row="3" Classes="card" Padding="12" MaxHeight="165">
+      <Grid RowDefinitions="Auto,*" RowSpacing="6">
+        <DockPanel>
+          <ui:ComboBox DockPanel.Dock="Right" Name="Range" SelectionChanged="SortChanged"/>
+          <TextBlock FontWeight="SemiBold" Text="{DynamicResource EventStream}"/>
+        </DockPanel>
+        <ui:ScrollViewer Grid.Row="1">
+          <TextBlock Name="Events" TextWrapping="Wrap"/>
+        </ui:ScrollViewer>
+      </Grid>
+    </Border>
+    <Border Grid.RowSpan="4" Name="PanelEditor" IsVisible="False" Classes="card" HorizontalAlignment="Right" Width="305">
+      <ui:ScrollViewer>
+        <StackPanel Spacing="8">
+          <DockPanel>
+            <ui:Button DockPanel.Dock="Right" Content="×" Click="CloseEditor"/>
+            <TextBlock FontWeight="SemiBold" Text="{DynamicResource PanelSettings}"/>
+          </DockPanel>
+          <ui:LineEdit Name="Label" PlaceholderText="{DynamicResource Name}"/>
+          <TextBlock Text="{DynamicResource Threshold}"/>
+          <ui:LineEdit Name="DefaultThreshold"/>
+          <TextBlock Text="{DynamicResource SampleSeconds}"/>
+          <ui:LineEdit Name="Seconds"/>
+          <ui:CheckBox Name="Paused" Content="{DynamicResource PausePanel}"/>
+          <WrapPanel>
+            <ui:Button Content="{DynamicResource Save}" Click="Save"/>
+            <ui:Button Content="{DynamicResource DeleteFile}" Click="Delete"/>
+          </WrapPanel>
+          <TextBlock Text="{DynamicResource SelectHost}"/>
+          <ui:ComboBox Name="Host" SelectionChanged="PickHost"/>
+          <TextBlock Text="{DynamicResource OverrideThreshold}"/>
+          <ui:LineEdit Name="Override"/>
+          <ui:Button Content="{DynamicResource MonitorHost}" Click="AddHost"/>
+          <ui:Button Content="{DynamicResource RemoveMonitorHost}" Click="RemoveHost"/>
+          <ui:Expander Header="{DynamicResource CollectionCommand}">
+            <SelectableTextBlock Name="CommandText" TextWrapping="Wrap"/>
+          </ui:Expander>
+        </StackPanel>
+      </ui:ScrollViewer>
+    </Border>
+    <TextBlock Grid.Row="4" Name="Feedback" TextWrapping="Wrap"/>
+  </Grid>
+</UserControl>

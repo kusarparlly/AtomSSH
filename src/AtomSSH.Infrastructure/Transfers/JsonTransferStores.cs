@@ -37,7 +37,10 @@ public sealed class JsonTransferTaskStore : ITransferTaskStore
             new TransferTaskEnvelope(),
             envelope =>
             {
-                envelope.SftpTasks.RemoveAll(item => item.Id == task.Id);
+                if (envelope.RemoteCopyTasks.Any(item => item.Id == task.Id))
+                    return ConflictingId();
+                if (envelope.SftpTasks.FirstOrDefault(item => item.Id == task.Id) is { } existing)
+                    return existing == task ? OperationResult<TransferTaskEnvelope>.Success(envelope) : ConflictingId();
                 envelope.SftpTasks.Add(task);
                 return OperationResult<TransferTaskEnvelope>.Success(envelope);
             },
@@ -50,12 +53,18 @@ public sealed class JsonTransferTaskStore : ITransferTaskStore
             new TransferTaskEnvelope(),
             envelope =>
             {
-                envelope.RemoteCopyTasks.RemoveAll(item => item.Id == task.Id);
+                if (envelope.SftpTasks.Any(item => item.Id == task.Id))
+                    return ConflictingId();
+                if (envelope.RemoteCopyTasks.FirstOrDefault(item => item.Id == task.Id) is { } existing)
+                    return existing == task ? OperationResult<TransferTaskEnvelope>.Success(envelope) : ConflictingId();
                 envelope.RemoteCopyTasks.Add(task);
                 return OperationResult<TransferTaskEnvelope>.Success(envelope);
             },
             cancellationToken).ConfigureAwait(false);
     }
+
+    private static OperationResult<TransferTaskEnvelope> ConflictingId() =>
+        OperationResult<TransferTaskEnvelope>.Failure(new SshError(SshErrorKind.Validation, "Transfer ID already belongs to another request."));
 
     private Task<OperationResult<TransferTaskEnvelope>> ReadEnvelopeAsync(CancellationToken cancellationToken)
     {
@@ -80,6 +89,16 @@ public sealed class JsonTransferStateStore : ITransferStateStore
             : OperationResult<IReadOnlyList<TransferProgress>>.Success(list.Value!);
     }
 
+    public Task<OperationResult> ReplaceAsync(TransferProgress? expected, TransferProgress updated, CancellationToken token) =>
+        _store.UpdateAsync([], list =>
+        {
+            var existing = list.Find(row => row.TaskId == updated.TaskId);
+            if (existing != expected)
+                return OperationResult<List<TransferProgress>>.Failure(new(SshErrorKind.Validation, "Transfer state changed."));
+            if (existing is not null) list.Remove(existing);
+            list.Add(updated);
+            return OperationResult<List<TransferProgress>>.Success(list);
+        }, token);
     public async Task<OperationResult> SaveAsync(TransferProgress progress, CancellationToken cancellationToken)
     {
         return await _store.UpdateAsync(

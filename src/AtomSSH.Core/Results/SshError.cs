@@ -5,7 +5,13 @@ public sealed record SshError(
     string Summary,
     string? Detail = null,
     bool IsRetryable = false,
-    string? CorrelationId = null);
+    string? CorrelationId = null)
+{
+    public IReadOnlyList<AtomSSH.Core.Network.ConnectionRoute>? RouteCandidates { get; init; }
+    public AtomSSH.Core.Hosts.HostKeyObservation? HostKey { get; init; }
+    public bool RequiresPrivateKeyPassphrase { get; init; }
+    public AtomSSH.Core.Profiles.ProfileDeletionReview? DeletionReview { get; init; }
+}
 
 public enum SshErrorKind
 {
@@ -19,5 +25,6 @@ public enum SshErrorKind
     Cancelled,
     Validation,
     Configuration,
-    Internal
+    Internal,
+    DeliveryUnconfirmed
 }

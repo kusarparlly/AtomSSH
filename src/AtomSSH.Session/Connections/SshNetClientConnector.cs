@@ -1,4 +1,5 @@
 using AtomSSH.Core.Credentials;
+using AtomSSH.Core.Hosts;
 using AtomSSH.Core.Network;
 using AtomSSH.Core.Ports;
 using AtomSSH.Core.Profiles;
@@ -9,7 +10,7 @@ using Renci.SshNet;
 
 namespace AtomSSH.Session.Connections;
 
-internal sealed class SshNetClientConnector
+internal sealed class SshNetClientConnector : IRouteConnectionTest
 {
     private static readonly SshEndpoint LocalForwardEndpoint = new(new("127.0.0.1"), 0);
     private static readonly TimeSpan DefaultConnectionTimeout = TimeSpan.FromSeconds(15);
@@ -19,17 +20,29 @@ internal sealed class SshNetClientConnector
     private readonly ICredentialResolver _credentialResolver;
     private readonly ISshNetConnectionInfoFactory _connectionInfoFactory;
     private readonly SshNetHostKeyVerifier _hostKeyVerifier;
+    private readonly IPrivateKeyInteraction? _privateKeys;
+    private readonly IPrivateKeyPassphraseStore? _passphrases;
 
     public SshNetClientConnector(
         ISshProfileRepository profiles,
         ICredentialResolver credentialResolver,
         ISshNetConnectionInfoFactory connectionInfoFactory,
-        SshNetHostKeyVerifier hostKeyVerifier)
+        SshNetHostKeyVerifier hostKeyVerifier, IPrivateKeyInteraction? privateKeys = null, IPrivateKeyPassphraseStore? passphrases = null)
     {
+        _privateKeys = privateKeys;
+        _passphrases = passphrases;
         _profiles = profiles;
         _credentialResolver = credentialResolver;
         _connectionInfoFactory = connectionInfoFactory;
         _hostKeyVerifier = hostKeyVerifier;
+    }
+
+    public async Task<OperationResult> TestAsync(SshProfile target, ConnectionRoute route, CancellationToken token)
+    {
+        var result = await ConnectSshClientAsync(target, route, token).ConfigureAwait(false);
+        if (!result.Succeeded) return OperationResult.Failure(result.Error!);
+        result.Value!.Dispose();
+        return OperationResult.Success();
     }
 
     public Task<OperationResult<SshNetClientConnection<SshClient>>> ConnectSshClientAsync(
@@ -62,7 +75,7 @@ internal sealed class SshNetClientConnector
                 route.Target,
                 route.Target,
                 clientFactory,
-                cancellationToken).ConfigureAwait(false),
+                cancellationToken, route.Proxy).ConfigureAwait(false),
             ConnectionRouteKind.JumpHost or ConnectionRouteKind.ProxyJumpChain => await ConnectViaJumpChainAsync(
                 profile,
                 route,
@@ -107,6 +120,9 @@ internal sealed class SshNetClientConnector
                 }
 
                 OperationResult<SshNetClientConnection<SshClient>> jumpClientResult;
+                if (jumpProfile.Value.Endpoint != jumpHostRoute.Endpoint)
+                    return OperationResult<SshNetClientConnection<TClient>>.Failure(new SshError(
+                        SshErrorKind.Validation, "Jump host address changed. Select a new connection route."));
                 if (currentJumpConnection is null)
                 {
                     jumpClientResult = await ConnectDirectAsync(
@@ -114,7 +130,7 @@ internal sealed class SshNetClientConnector
                         jumpHostRoute.Endpoint,
                         jumpHostRoute.Endpoint,
                         info => new SshClient(info),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken, route.Proxy, NetworkNodeRole.JumpHost).ConfigureAwait(false);
                 }
                 else
                 {
@@ -128,7 +144,7 @@ internal sealed class SshNetClientConnector
                         nextJumpLoopbackEndpoint,
                         jumpHostRoute.Endpoint,
                         info => new SshClient(info),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken, nodeRole: NetworkNodeRole.JumpHost).ConfigureAwait(false);
                 }
 
                 if (!jumpClientResult.Succeeded || jumpClientResult.Value is null)
@@ -166,7 +182,8 @@ internal sealed class SshNetClientConnector
             ownershipTransferred = true;
             return OperationResult<SshNetClientConnection<TClient>>.Success(new SshNetClientConnection<TClient>(
                 targetResult.Value.Client,
-                disposables));
+                disposables)
+            { Fingerprint = targetResult.Value.Fingerprint });
         }
         catch (Exception exception)
         {
@@ -182,11 +199,32 @@ internal sealed class SshNetClientConnector
     }
 
     private async Task<OperationResult<SshNetClientConnection<TClient>>> ConnectDirectAsync<TClient>(
+        SshProfile profile, SshEndpoint connectionEndpoint, SshEndpoint hostKeyEndpoint,
+        Func<ConnectionInfo, TClient> clientFactory, CancellationToken cancellationToken, ProxyProfile? proxy = null,
+        NetworkNodeRole nodeRole = NetworkNodeRole.Target)
+        where TClient : BaseClient
+    {
+        KnownHostEntry? approved = null;
+        while (true)
+        {
+            var result = await ConnectDirectOnceAsync(profile, connectionEndpoint, hostKeyEndpoint, clientFactory,
+                approved, cancellationToken, proxy, nodeRole).ConfigureAwait(false);
+            if (result.Error?.HostKey is not { RequiresPerConnectionConfirmation: true } observed)
+                return result;
+            if (BackgroundAuthentication.IsBackground) return result;
+            var decision = await _hostKeyVerifier.ConfirmForConnectionAsync(observed, cancellationToken).ConfigureAwait(false);
+            if (!decision.Succeeded) return OperationResult<SshNetClientConnection<TClient>>.Failure(decision.Error!);
+            approved = decision.Value!;
+        }
+    }
+
+    private async Task<OperationResult<SshNetClientConnection<TClient>>> ConnectDirectOnceAsync<TClient>(
         SshProfile profile,
         SshEndpoint connectionEndpoint,
         SshEndpoint hostKeyEndpoint,
         Func<ConnectionInfo, TClient> clientFactory,
-        CancellationToken cancellationToken)
+        KnownHostEntry? approved,
+        CancellationToken cancellationToken, ProxyProfile? proxy, NetworkNodeRole nodeRole)
         where TClient : BaseClient
     {
         if (profile.CredentialRef is null)
@@ -196,40 +234,43 @@ internal sealed class SshNetClientConnector
                 "SSH profile does not reference a credential."));
         }
 
-        var credentialResult = await _credentialResolver.ResolveAsync(profile.CredentialRef.Value, cancellationToken)
-            .ConfigureAwait(false);
-        if (!credentialResult.Succeeded || credentialResult.Value is null)
+        CredentialLease? proxyLease = null;
+        if (proxy?.Password is { } reference)
         {
-            return OperationResult<SshNetClientConnection<TClient>>.Failure(credentialResult.Error!);
+            var resolved = await _credentialResolver.ResolveAsync(reference, cancellationToken).ConfigureAwait(false);
+            if (!resolved.Succeeded) return OperationResult<SshNetClientConnection<TClient>>.Failure(resolved.Error!);
+            proxyLease = resolved.Value;
         }
-
-        await using var credentialLease = credentialResult.Value;
-        var connectionInfoResult = _connectionInfoFactory.Create(profile, connectionEndpoint, credentialLease);
-        if (!connectionInfoResult.Succeeded || connectionInfoResult.Value is null)
-        {
-            return OperationResult<SshNetClientConnection<TClient>>.Failure(connectionInfoResult.Error!);
-        }
-
-        connectionInfoResult.Value.Timeout = DefaultConnectionTimeout;
+        await using var releasePassword = proxyLease;
+        if (proxy?.Password is not null && proxyLease?.Material is not PasswordCredentialMaterial)
+            return OperationResult<SshNetClientConnection<TClient>>.Failure(new SshError(SshErrorKind.Configuration, "Proxy password is unavailable."));
+        var login = new SshNetCredentialAuthentication(profile, _credentialResolver, _connectionInfoFactory, _privateKeys,
+            _passphrases, BackgroundAuthentication.IsBackground, cancellationToken);
+        var info = SshNetConnectionInfoFactory.CreateTransport(profile, connectionEndpoint, proxy,
+            (proxyLease?.Material as PasswordCredentialMaterial)?.Password, login);
+        info.Timeout = DefaultConnectionTimeout;
 
         TClient? client = null;
+        SshNetHostKeyVerifier.Handshake? handshake = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var prepareHostKey = await _hostKeyVerifier.PrepareAsync(hostKeyEndpoint, cancellationToken)
+            var prepareHostKey = await _hostKeyVerifier.PrepareAsync(hostKeyEndpoint, cancellationToken, approved, nodeRole)
                 .ConfigureAwait(false);
             if (!prepareHostKey.Succeeded)
             {
                 return OperationResult<SshNetClientConnection<TClient>>.Failure(prepareHostKey.Error!);
             }
 
-            client = clientFactory(connectionInfoResult.Value);
+            client = clientFactory(info);
             client.KeepAliveInterval = DefaultKeepAliveInterval;
-            client.HostKeyReceived += (_, args) => _hostKeyVerifier.Verify(hostKeyEndpoint, args);
-            client.Connect();
+            handshake = prepareHostKey.Value!;
+            client.HostKeyReceived += handshake.OnHostKeyReceived;
+            // AuthenticationMethod.Authenticate is synchronous and may need the desktop dispatcher for a prompt.
+            await Task.Run(() => client.ConnectAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
 
-            return OperationResult<SshNetClientConnection<TClient>>.Success(new SshNetClientConnection<TClient>(client));
+            return OperationResult<SshNetClientConnection<TClient>>.Success(new SshNetClientConnection<TClient>(client) { Fingerprint = handshake.Fingerprint });
         }
         catch (HostKeyRejectedException exception)
         {
@@ -239,7 +280,14 @@ internal sealed class SshNetClientConnector
         catch (Exception exception)
         {
             client?.Dispose();
-            return OperationResult<SshNetClientConnection<TClient>>.Failure(SshNetErrorMapper.Map(exception));
+            return OperationResult<SshNetClientConnection<TClient>>.Failure(handshake?.Rejection ?? login.Failure ?? SshNetErrorMapper.Map(exception));
+        }
+        finally
+        {
+            var methods = info.AuthenticationMethods;
+            // SSH.NET retains the supplied params array. Reconnection creates fresh authentication objects.
+            if (methods is AuthenticationMethod[] supplied) Array.Clear(supplied);
+            else if (!methods.IsReadOnly) methods.Clear();
         }
     }
 

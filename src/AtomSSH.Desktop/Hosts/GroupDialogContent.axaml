@@ -1,0 +1,21 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:atom="https://atomui.net"
+             xmlns:ui="using:AtomUI.Desktop.Controls"
+             x:Class="AtomSSH.Desktop.Hosts.GroupDialogContent">
+  <Grid RowDefinitions="*,Auto" RowSpacing="12">
+    <StackPanel Spacing="6">
+      <TextBlock Name="Prompt" TextWrapping="Wrap"/>
+      <ui:LineEdit Name="GroupNameInput" HorizontalAlignment="Stretch" Height="34"
+                   AutomationProperties.Name="{DynamicResource GroupName}" TextChanged="NameChanged"/>
+      <Border Name="ErrorSlot">
+        <TextBlock Name="GroupError" IsVisible="False" Foreground="{atom:SharedTokenResource ColorError}"
+                   TextWrapping="Wrap" FontSize="12"/>
+      </Border>
+    </StackPanel>
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <ui:Button Name="CancelGroup" Content="{DynamicResource Cancel}" Click="Cancel"/>
+      <ui:Button Name="ConfirmGroup" ButtonType="Primary" Click="Confirm"/>
+    </StackPanel>
+  </Grid>
+</UserControl>

@@ -11,24 +11,26 @@ using Renci.SshNet;
 
 namespace AtomSSH.Session.PortForwarding;
 
-internal sealed class SshNetPortForwardRuntime : IPortForwardRuntime
+internal sealed class SshNetPortForwardRuntime : IPortForwardRuntime, IDisposable
 {
+    private readonly SshNetSessionRuntime? _sessions;
     private readonly ISshProfileRepository _profiles;
     private readonly SshNetClientConnector _connector;
     private readonly ConcurrentDictionary<PortForwardInstanceId, RuntimePortForwardInstance> _instances = new();
 
     public SshNetPortForwardRuntime(
         ISshProfileRepository profiles,
-        SshNetClientConnector connector)
+        SshNetClientConnector connector, SshNetSessionRuntime? sessions = null)
     {
         _profiles = profiles;
         _connector = connector;
+        _sessions = sessions;
     }
 
     public async Task<OperationResult<PortForwardInstanceId>> StartAsync(
         PortForwardProfile profile,
         ConnectionRoute route,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, PortForwardInstanceId? requestedId = null)
     {
         var sshProfileResult = await _profiles.GetAsync(profile.ProfileId, cancellationToken).ConfigureAwait(false);
         if (!sshProfileResult.Succeeded || sshProfileResult.Value is null)
@@ -47,54 +49,66 @@ internal sealed class SshNetPortForwardRuntime : IPortForwardRuntime
         }
 
         var connection = connectionResult.Value;
+        return StartListener(profile, connection.Client, connection, null, requestedId ?? PortForwardInstanceId.New(), cancellationToken);
+    }
+
+    public Task<OperationResult<PortForwardInstanceId>> StartOnSessionAsync(
+        PortForwardProfile profile, SshSessionInstanceId session, CancellationToken token, PortForwardInstanceId? requestedId = null)
+    {
+        return Task.Run(() =>
+        {
+            SshClient? client = null;
+            var lease = _sessions?.AcquireConnection(session, profile.ProfileId, out client);
+            if (lease is null || client is null)
+                return OperationResult<PortForwardInstanceId>.Failure(new SshError(SshErrorKind.Validation, "Connect to the host first."));
+            return StartListener(profile, client, lease, session, requestedId ?? PortForwardInstanceId.New(), token);
+        }, token);
+    }
+
+    private OperationResult<PortForwardInstanceId> StartListener(PortForwardProfile profile,
+        SshClient client, IDisposable owner, SshSessionInstanceId? session, PortForwardInstanceId id, CancellationToken token)
+    {
+        ForwardedPort? port = null;
         try
         {
-            var forwardedPortResult = CreateForwardedPort(profile);
-            if (!forwardedPortResult.Succeeded || forwardedPortResult.Value is null)
-            {
-                connection.Dispose();
-                return OperationResult<PortForwardInstanceId>.Failure(forwardedPortResult.Error!);
-            }
-
-            var forwardedPort = forwardedPortResult.Value;
-            connection.Client.AddForwardedPort(forwardedPort);
-            forwardedPort.Start();
-
-            var instanceId = PortForwardInstanceId.New();
-            if (!_instances.TryAdd(instanceId, new RuntimePortForwardInstance(profile.Id, profile.ProfileId, connection, forwardedPort)))
-            {
-                forwardedPort.Dispose();
-                connection.Dispose();
-                return OperationResult<PortForwardInstanceId>.Failure(new SshError(
-                    SshErrorKind.Internal,
-                    "Port forward instance could not be registered."));
-            }
-
-            return OperationResult<PortForwardInstanceId>.Success(instanceId);
+            token.ThrowIfCancellationRequested();
+            var created = CreateForwardedPort(profile);
+            if (!created.Succeeded) return OperationResult<PortForwardInstanceId>.Failure(created.Error!);
+            port = created.Value!;
+            client.AddForwardedPort(port);
+            port.Start();
+            token.ThrowIfCancellationRequested();
+            if (!_instances.TryAdd(id, new(profile, client, owner, port, session)))
+                return OperationResult<PortForwardInstanceId>.Failure(new(SshErrorKind.Internal, "Forwarding instance could not be registered."));
+            port = null;
+            owner = null!;
+            return OperationResult<PortForwardInstanceId>.Success(id);
         }
-        catch (Exception exception)
+        catch (Exception ex) { return OperationResult<PortForwardInstanceId>.Failure(SshNetErrorMapper.Map(ex)); }
+        finally
         {
-            connection.Dispose();
-            return OperationResult<PortForwardInstanceId>.Failure(SshNetErrorMapper.Map(exception));
+            try { if (port is not null) ReleasePort(client, port); }
+            finally { owner?.Dispose(); }
         }
     }
 
-    public Task<OperationResult> StopAsync(PortForwardInstanceId instanceId, CancellationToken cancellationToken)
+    private static void ReleasePort(SshClient client, ForwardedPort port)
     {
-        if (!_instances.TryRemove(instanceId, out var state))
-        {
-            return Task.FromResult(OperationResult.Success());
-        }
+        try { if (client.IsConnected && client.ForwardedPorts.Contains(port)) client.RemoveForwardedPort(port); }
+        finally { port.Dispose(); }
+    }
 
-        try
-        {
-            state.Dispose();
-            return Task.FromResult(OperationResult.Success());
-        }
-        catch (Exception exception)
-        {
-            return Task.FromResult(OperationResult.Failure(SshNetErrorMapper.Map(exception)));
-        }
+    public void Dispose()
+    {
+        foreach (var id in _instances.Keys) StopAsync(id, CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    public async Task<OperationResult> StopAsync(PortForwardInstanceId instanceId, CancellationToken cancellationToken)
+    {
+        if (!_instances.TryGetValue(instanceId, out var state)) return OperationResult.Success();
+        var result = await state.StopAsync().ConfigureAwait(false);
+        _instances.TryRemove(new KeyValuePair<PortForwardInstanceId, RuntimePortForwardInstance>(instanceId, state));
+        return result;
     }
 
     public Task<OperationResult<IReadOnlyList<PortForwardStatus>>> ListAsync(CancellationToken cancellationToken)
@@ -158,47 +172,35 @@ internal sealed class SshNetPortForwardRuntime : IPortForwardRuntime
             (uint)profile.Local.Port));
     }
 
-    private sealed class RuntimePortForwardInstance : IDisposable
+    private sealed class RuntimePortForwardInstance(PortForwardProfile rule, SshClient client,
+        IDisposable owner, ForwardedPort port, SshSessionInstanceId? session)
     {
-        public RuntimePortForwardInstance(
-            Guid portForwardProfileId,
-            SshProfileId profileId,
-            SshNetClientConnection<SshClient> connection,
-            ForwardedPort forwardedPort)
+        private readonly object _gate = new();
+        private Task<OperationResult>? _stopping;
+
+        public PortForwardStatus ToStatus(PortForwardInstanceId id)
         {
-            PortForwardProfileId = portForwardProfileId;
-            ProfileId = profileId;
-            Connection = connection;
-            ForwardedPort = forwardedPort;
-        }
-
-        private Guid PortForwardProfileId { get; }
-
-        private SshProfileId ProfileId { get; }
-
-        private SshNetClientConnection<SshClient> Connection { get; }
-
-        private ForwardedPort ForwardedPort { get; }
-
-        public PortForwardStatus ToStatus(PortForwardInstanceId instanceId)
-        {
-            var state = ForwardedPort.IsStarted
-                ? PortForwardState.Running
-                : PortForwardState.Stopped;
-
-            return new PortForwardStatus(instanceId, PortForwardProfileId, ProfileId, state);
-        }
-
-        public void Dispose()
-        {
-            if (ForwardedPort.IsStarted)
+            lock (_gate)
             {
-                ForwardedPort.Stop();
+                var state = _stopping is not null ? PortForwardState.Stopping :
+                    port.IsStarted && client.IsConnected ? PortForwardState.Running : PortForwardState.Stopped;
+                return new(id, rule.Id, rule.ProfileId, state, SessionId: session, ActiveProfile: rule);
             }
+        }
 
-            ForwardedPort.Dispose();
-
-            Connection.Dispose();
+        public Task<OperationResult> StopAsync()
+        {
+            lock (_gate)
+                return _stopping ??= Task.Run(() =>
+                {
+                    try
+                    {
+                        try { ReleasePort(client, port); }
+                        finally { owner.Dispose(); }
+                        return OperationResult.Success();
+                    }
+                    catch (Exception ex) { return OperationResult.Failure(SshNetErrorMapper.Map(ex)); }
+                });
         }
     }
 }

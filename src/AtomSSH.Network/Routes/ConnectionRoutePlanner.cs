@@ -11,15 +11,38 @@ public class ConnectionRoutePlanner : IConnectionRoutePlanner
     private readonly ISshProfileRepository? _profiles;
     private readonly INetworkInventoryStore? _inventory;
 
-    public ConnectionRoutePlanner(ISshProfileRepository? profiles = null, INetworkInventoryStore? inventory = null)
+    private readonly IConnectionRouteChoice? _choice;
+    private readonly IProxyRepository? _proxies;
+
+    public ConnectionRoutePlanner(ISshProfileRepository? profiles = null, INetworkInventoryStore? inventory = null, IProxyRepository? proxies = null, IConnectionRouteChoice? choice = null)
     {
         _profiles = profiles;
         _inventory = inventory;
+        _proxies = proxies;
+        _choice = choice;
     }
 
     public async Task<OperationResult<ConnectionRoute>> PlanAsync(
         ConnectionRoutePlanningRequest request,
         CancellationToken cancellationToken)
+    {
+        var route = await PlanHopsAsync(request, cancellationToken).ConfigureAwait(false);
+        if (route.Error?.RouteCandidates is { Count: > 0 } choices && _choice is not null && !Core.Credentials.BackgroundAuthentication.IsBackground)
+        {
+            var selection = await _choice.ChooseAsync(choices, cancellationToken).ConfigureAwait(false);
+            if (selection is null || !choices.Contains(selection)) return OperationResult<ConnectionRoute>.Failure(new(SshErrorKind.Cancelled, "Route selection cancelled."));
+            route = OperationResult<ConnectionRoute>.Success(selection);
+        }
+        if (!route.Succeeded || _proxies is null) return route;
+        var proxies = await _proxies.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (!proxies.Succeeded) return OperationResult<ConnectionRoute>.Failure(proxies.Error!);
+        if (!proxies.Value!.HostBindings.TryGetValue(request.TargetProfile.Id.Value, out var id)) return route;
+        var proxy = proxies.Value.Proxies.FirstOrDefault(item => item.Id == id);
+        return proxy is null ? OperationResult<ConnectionRoute>.Failure(new SshError(SshErrorKind.Configuration, "Referenced proxy is missing."))
+            : OperationResult<ConnectionRoute>.Success(route.Value! with { Proxy = proxy });
+    }
+
+    private async Task<OperationResult<ConnectionRoute>> PlanHopsAsync(ConnectionRoutePlanningRequest request, CancellationToken cancellationToken)
     {
         var profile = request.TargetProfile;
         if (request.PreferredJumpHostProfileId is not null)
@@ -90,25 +113,13 @@ public class ConnectionRoutePlanner : IConnectionRoutePlanner
                 continue;
             }
 
-            var jumpNode = nodes.Value!.FirstOrDefault(node =>
-                node.Role == NetworkNodeRole.JumpHost
-                && node.ProfileId is not null
-                && node.ProfileId != request.TargetProfile.Id);
-            if (jumpNode?.ProfileId is null)
+            foreach (var jump in nodes.Value!.Where(node => node.Role == NetworkNodeRole.JumpHost && node.ProfileId is not null && node.ProfileId != request.TargetProfile.Id))
             {
-                continue;
+                var route = await CreateJumpHostRouteAsync(request.TargetProfile, jump.ProfileId!.Value, cancellationToken).ConfigureAwait(false);
+                if (!route.Succeeded) return OperationResult<ConnectionRoute?>.Failure(route.Error!);
+                matchedRoutes.Add(route.Value!);
             }
-
-            var route = await CreateJumpHostRouteAsync(request.TargetProfile, jumpNode.ProfileId.Value, cancellationToken)
-                .ConfigureAwait(false);
-            if (!route.Succeeded)
-            {
-                return OperationResult<ConnectionRoute?>.Failure(route.Error!);
-            }
-
-            matchedRoutes.Add(route.Value!);
         }
-
         return matchedRoutes.Count switch
         {
             0 => OperationResult<ConnectionRoute?>.Success(null),
@@ -116,7 +127,8 @@ public class ConnectionRoutePlanner : IConnectionRoutePlanner
             _ => OperationResult<ConnectionRoute?>.Failure(new SshError(
                 SshErrorKind.Validation,
                 "Connection route planning is ambiguous.",
-                "Multiple network spaces contain the target profile. Specify a network space or jump host."))
+                "Select the route for this connection.")
+            { RouteCandidates = matchedRoutes })
         };
     }
 
@@ -132,22 +144,20 @@ public class ConnectionRoutePlanner : IConnectionRoutePlanner
                 "Jump host route planning requires an SSH profile repository."));
         }
 
-        var jumpHost = await _profiles.GetAsync(jumpHostProfileId, cancellationToken)
-            .ConfigureAwait(false);
-        if (!jumpHost.Succeeded || jumpHost.Value is null)
+        List<JumpHostRoute> hops = [];
+        var visited = new HashSet<SshProfileId> { profile.Id };
+        SshProfileId? next = jumpHostProfileId;
+        while (next is { } id)
         {
-            return OperationResult<ConnectionRoute>.Failure(jumpHost.Error ?? new SshError(
-                SshErrorKind.Validation,
-                "Jump host profile was not found.",
-                jumpHostProfileId.Value.ToString()));
+            if (!visited.Add(id)) return OperationResult<ConnectionRoute>.Failure(new(SshErrorKind.Validation,
+                "Jump host cycle.", string.Join(" → ", hops.Select(h => h.Endpoint.Host.Value).Append(id.Value.ToString()))));
+            var jump = await _profiles.GetAsync(id, cancellationToken).ConfigureAwait(false);
+            if (jump.Value is null) return OperationResult<ConnectionRoute>.Failure(jump.Error ?? new(SshErrorKind.Validation, "Jump host profile was not found.", id.Value.ToString()));
+            hops.Add(new(id, jump.Value.Endpoint));
+            next = jump.Value.JumpHostProfileId;
         }
-
-        var jumpRoute = new ConnectionRoute(
-            ConnectionRouteKind.JumpHost,
-            profile.Endpoint,
-            [new JumpHostRoute(jumpHost.Value.Id, jumpHost.Value.Endpoint)]);
-
-        return OperationResult<ConnectionRoute>.Success(jumpRoute);
+        hops.Reverse();
+        return OperationResult<ConnectionRoute>.Success(new(hops.Count == 1 ? ConnectionRouteKind.JumpHost : ConnectionRouteKind.ProxyJumpChain, profile.Endpoint, hops));
     }
 }
 

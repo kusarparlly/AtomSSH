@@ -52,6 +52,8 @@ public sealed class JsonNetworkInventoryStore : INetworkInventoryStore
             new NetworkInventoryEnvelope(),
             envelope =>
             {
+                if (envelope.Spaces.All(space => space.Id != node.NetworkSpaceId))
+                    return OperationResult<NetworkInventoryEnvelope>.Failure(new(SshErrorKind.Validation, "Network space no longer exists."));
                 envelope.Nodes.RemoveAll(existing => existing.Id == node.Id);
                 envelope.Nodes.Add(node);
                 return OperationResult<NetworkInventoryEnvelope>.Success(envelope);

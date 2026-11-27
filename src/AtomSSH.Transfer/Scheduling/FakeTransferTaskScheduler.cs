@@ -7,6 +7,12 @@ namespace AtomSSH.Transfer.Scheduling;
 
 public sealed class FakeTransferTaskScheduler : ITransferTaskScheduler
 {
+    public bool AllPaused => false;
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task SetConcurrencyAsync(int maximum, CancellationToken token) => Task.CompletedTask;
+    public Task<OperationResult> SetPausedAsync(TransferTaskId? id, bool paused, CancellationToken token) =>
+        Task.FromResult(OperationResult.Success());
+
     private readonly ITransferStateStore _stateStore;
 
     public FakeTransferTaskScheduler(ITransferStateStore stateStore)

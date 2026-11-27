@@ -24,11 +24,11 @@ Network 通过 Core 端口提供 SSH 路径规划与 TCP 诊断。City Routing �
 
 ## 前置代理与跳板路径组合
 
-代理页设计稿描述 SOCKS 或 HTTP CONNECT 前置代理、代理资产引用和握手探测。当前主机模型仅含跳板引用，`ConnectionRoute` 只表达目标与 SSH 跳板。City Data 的应用传输合同可以独立评审，若纳入前置代理，Network 负责规划位置，Session 执行协议握手。 [代理交互说明](../../design/atomssh/07-proxy.html) · [主机模型](../../../src/AtomSSH.Core/Profiles/SshProfile.cs) · [路径模型](../../../src/AtomSSH.Core/Network/NetworkModels.cs) · [City Data 范围](../../../external/AtomUI.City/docs/modules/data/overview.md)
+代理页设计稿描述 SOCKS 或 HTTP CONNECT 前置代理、代理资产引用和握手探测。当前主机模型仅含跳板引用，`ConnectionRoute` 只表达目标与 SSH 跳板。City Data 的应用传输合同可以独立评审，首版由 Network 规划前置代理在直连或跳板路径中的位置，由 Session 执行 SOCKS5 或 HTTP CONNECT 握手。 [代理交互说明](../../design/atomssh/07-proxy.html) · [主机模型](../../../src/AtomSSH.Core/Profiles/SshProfile.cs) · [路径模型](../../../src/AtomSSH.Core/Network/NetworkModels.cs) · [City Data 范围](../../../external/AtomUI.City/docs/modules/data/overview.md)
 
 | AtomSSH 需要补齐 | AtomUI.City 需要补齐 |
 | --- | --- |
-| 前置代理资产、草稿握手测试和协议范围均为首版待定。若纳入，按产品确认的范围实现。明确代理引用、凭据引用、代理与跳板的执行顺序，以及诊断和拓扑的失败阶段。验收覆盖仅代理、仅跳板、叠加路径和代理不可达。 | |
+| 按主机引用的代理 ID 将 SOCKS5 或 HTTP CONNECT 入口纳入本次路径，SOCKS4 暂缓。验收 A、B 共用代理时，修改并保存地址后两者的新连接均采用新地址，已建立的连接继续使用原路径。按 Session 返回的实际握手结果区分代理、跳板及目标的失败阶段。[代理产品约定](../../product/features.md#路径诊断与前置代理) | |
 
 ## City 能力逐项核对
 
@@ -67,3 +67,9 @@ TcpNetworkDiagnosticsService 使用关联令牌限制等待，超时与调用方
 | [决议 1](../../modules/core/responsibilities.md#1-ssh-主机档案的数据校验)、[决议 5](../../modules/core/responsibilities.md#5-主机可达性快照与周期刷新)、[决议 23](../../modules/core/responsibilities.md#23-连接诊断的节点阶段与实际结果)、[决议 25](../../modules/core/responsibilities.md#25-linux-主机监控的采集授权与告警) | [按需探测，交付实际观测范围](#主机库和监控共享-tcp-观测口径) |
 | [决议 6](../../modules/core/responsibilities.md#6-路径预览与单次连接采用的路径)、[决议 18](../../modules/core/responsibilities.md#18-多条连接路径的选择与跳板校验) | [选择、歧义、缺失、循环及代理入口位置](#多跳路径规划) |
 | [决议 15](../../modules/core/responsibilities.md#15-远端到远端复制的本机流式中转) | [分别规划两个远端](#上传双端复制和两类转发的选路) |
+
+## 2026-11-24 首版实施与回归
+
+路径规划合并显式跳板、网络清单及前置代理，检测循环，多条可用路径交由发起方选择。TCP 测试说明实际验证的端点，可能是代理、首跳或直接目标。完整代理测试经选定的 SOCKS5 或 HTTP CONNECT 建立 SSH 连接。终端、文件浏览与常驻转发共用此路径契约。
+
+网络回归覆盖多候选和循环，桌面联调分别经两种代理完成 SSH 认证，服务端记录实际登录。[网络测试](../../../tests/AtomSSH.Network.Tests/NetworkModuleTests.cs) · [桌面联调](../../../tests/AtomSSH.Desktop.Tests/HostLibraryWindowTests.cs)

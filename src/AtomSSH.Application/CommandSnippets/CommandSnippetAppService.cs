@@ -60,6 +60,15 @@ public sealed class CommandSnippetAppService
         return await _snippets.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<OperationResult> SendTextAsync(ITerminalChannel channel, string text, bool execute, CancellationToken token)
+    {
+        if (string.IsNullOrEmpty(text)) return Task.FromResult(OperationResult.Failure(new SshError(SshErrorKind.Validation, "Command text is empty.")));
+        if (execute && !text.EndsWith('\r') && !text.EndsWith('\n')) text += "\r";
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        try { return channel.SendAsync(Encoding.GetEncoding(channel.Settings.Encoding.Value, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback).GetBytes(text), token); }
+        catch (ArgumentException) { return Task.FromResult(OperationResult.Failure(new(SshErrorKind.Validation, "Command cannot be represented in the terminal encoding."))); }
+    }
+
     public async Task<OperationResult> SendAsync(
         CommandSnippetId snippetId,
         SshSessionInstanceId sessionId,
@@ -89,6 +98,6 @@ public sealed class CommandSnippetAppService
         var command = snippet.CommandText.EndsWith('\n')
             ? snippet.CommandText
             : snippet.CommandText + "\n";
-        return await channel.Value.SendAsync(Encoding.UTF8.GetBytes(command), cancellationToken).ConfigureAwait(false);
+        return await SendTextAsync(channel.Value, command, false, cancellationToken).ConfigureAwait(false);
     }
 }

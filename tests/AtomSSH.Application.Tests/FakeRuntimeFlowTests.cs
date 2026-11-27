@@ -37,6 +37,9 @@ public sealed class FakeRuntimeFlowTests : IDisposable
         var sftpApp = provider.GetRequiredService<SftpAppService>();
         var transferApp = provider.GetRequiredService<TransferAppService>();
         var profile = CreateProfile();
+        await provider.GetRequiredService<AtomSSH.Core.Ports.ICredentialStore>().SaveAsync(
+            new CredentialMetadata(profile.CredentialRef!.Value, CredentialKind.Password, "test credential"),
+            CancellationToken.None);
 
         var saveProfile = await profileApp.SaveAsync(profile, CancellationToken.None);
         var openTerminal = await sessionApp.OpenTerminalAsync(profile.Id, CancellationToken.None);

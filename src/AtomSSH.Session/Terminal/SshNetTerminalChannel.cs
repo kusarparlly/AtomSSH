@@ -11,13 +11,16 @@ internal sealed class SshNetTerminalChannel : ITerminalChannel, IDisposable
 {
     private readonly ShellStream _shellStream;
 
-    public SshNetTerminalChannel(SshSessionInstanceId sessionId, ShellStream shellStream)
+    public SshNetTerminalChannel(SshSessionInstanceId sessionId, ShellStream shellStream, TerminalChannelSettings settings)
     {
         SessionId = sessionId;
+        Settings = settings;
         _shellStream = shellStream;
     }
 
     public SshSessionInstanceId SessionId { get; }
+    public TerminalChannelSettings Settings { get; }
+    public TerminalChannelId Id { get; } = TerminalChannelId.New();
 
     public async Task<OperationResult<int>> ReadAsync(Memory<byte> output, CancellationToken cancellationToken)
     {

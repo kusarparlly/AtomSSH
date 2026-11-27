@@ -29,7 +29,10 @@ public static class SessionServiceCollectionExtensions
     {
         services.AddSingleton<ISshNetConnectionInfoFactory, SshNetConnectionInfoFactory>();
         services.AddSingleton<SshNetHostKeyVerifier>();
+        services.AddSingleton<AtomSSH.Core.Monitoring.ILinuxMonitorSource, LinuxMonitorSource>();
+        services.AddSingleton<AtomSSH.Core.Credentials.IPrivateKeyInspector, PrivateKeyInspector>();
         services.AddSingleton<SshNetClientConnector>();
+        services.AddSingleton<AtomSSH.Core.Network.IRouteConnectionTest>(sp => sp.GetRequiredService<SshNetClientConnector>());
         services.AddSingleton<SshNetSftpClientFactory>();
         services.AddSingleton<SshNetSessionRuntime>();
         services.AddSingleton<ISshSessionRuntime>(provider => provider.GetRequiredService<SshNetSessionRuntime>());

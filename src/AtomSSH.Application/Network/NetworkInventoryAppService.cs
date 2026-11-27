@@ -1,3 +1,4 @@
+using AtomSSH.Application.Profiles;
 using AtomSSH.Core.Network;
 using AtomSSH.Core.Ports;
 using AtomSSH.Core.Profiles;
@@ -8,6 +9,8 @@ namespace AtomSSH.Application.Network;
 
 public sealed class NetworkInventoryAppService
 {
+    private readonly ISshProfileRepository _profiles;
+    private readonly ProfileReferenceCoordinator _references;
     private readonly INetworkInventoryStore _inventory;
     private readonly IConnectionRoutePlanner _routePlanner;
     private readonly INetworkDiagnosticsService _diagnostics;
@@ -15,11 +18,13 @@ public sealed class NetworkInventoryAppService
     public NetworkInventoryAppService(
         INetworkInventoryStore inventory,
         IConnectionRoutePlanner routePlanner,
-        INetworkDiagnosticsService diagnostics)
+        INetworkDiagnosticsService diagnostics, ISshProfileRepository profiles, ProfileReferenceCoordinator references)
     {
         _inventory = inventory;
         _routePlanner = routePlanner;
         _diagnostics = diagnostics;
+        _profiles = profiles;
+        _references = references;
     }
 
     public Task<OperationResult<IReadOnlyList<NetworkSpace>>> ListSpacesAsync(CancellationToken cancellationToken)
@@ -122,12 +127,19 @@ public sealed class NetworkInventoryAppService
                 node.Address.Port.ToString()));
         }
 
-        var spaces = await _inventory.ListSpacesAsync(cancellationToken).ConfigureAwait(false);
-        if (!spaces.Succeeded)
+        var admission = node.ProfileId is { } id
+            ? _references.BeginUse((id, new ProfileReference(ProfileReferenceKind.NetworkNode, node.Id.Value, node.Name)))
+            : null;
+        if (admission is { Succeeded: false }) return OperationResult.Failure(admission.Error!);
+        using var pending = admission?.Value;
+        if (node.ProfileId is { } target)
         {
-            return OperationResult.Failure(spaces.Error!);
+            var saved = await _profiles.GetAsync(target, cancellationToken).ConfigureAwait(false);
+            if (!saved.Succeeded || saved.Value is null)
+                return OperationResult.Failure(saved.Error ?? new(SshErrorKind.Validation, "Network node references a missing host.", target.Value.ToString()));
         }
-
+        var spaces = await _inventory.ListSpacesAsync(cancellationToken).ConfigureAwait(false);
+        if (!spaces.Succeeded) return OperationResult.Failure(spaces.Error!);
         if (spaces.Value!.All(space => space.Id != node.NetworkSpaceId))
         {
             return OperationResult.Failure(new SshError(
@@ -171,6 +183,9 @@ public sealed class NetworkInventoryAppService
     {
         return _routePlanner.PlanAsync(new ConnectionRoutePlanningRequest(profile), cancellationToken);
     }
+
+    public Task<OperationResult<ConnectionRoute>> PlanRouteAsync(ConnectionRoutePlanningRequest request, CancellationToken token) =>
+        _routePlanner.PlanAsync(request, token);
 
     public Task<OperationResult<NetworkDiagnosticResult>> DiagnoseAsync(ConnectionRoute route, CancellationToken cancellationToken)
     {

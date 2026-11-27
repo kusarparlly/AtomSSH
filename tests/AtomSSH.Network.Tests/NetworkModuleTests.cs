@@ -78,6 +78,35 @@ public sealed class NetworkModuleTests
     }
 
     [Fact]
+    public async Task ExplicitJumpChainsDetectCyclesAndExpandInConnectionOrder()
+    {
+        var outer = CreateProfile("edge", "edge.internal");
+        var inner = CreateProfile("inner", "inner.internal", outer.Id);
+        var target = CreateProfile("target", "target.internal", inner.Id);
+        var planner = new ConnectionRoutePlanner(new StubProfileRepository(outer, inner, target));
+        var planned = await planner.PlanAsync(new(target), CancellationToken.None);
+        Assert.True(planned.Succeeded);
+        Assert.Equal(new[] { outer.Id, inner.Id }, planned.Value!.JumpHosts.Select(h => h.ProfileId));
+        planner = new ConnectionRoutePlanner(new StubProfileRepository(outer with { JumpHostProfileId = inner.Id }, inner, target));
+        Assert.False((await planner.PlanAsync(new(target), CancellationToken.None)).Succeeded);
+    }
+
+    [Fact]
+    public async Task InventoryOffersBothJumpHostsInTheSameSpace()
+    {
+        var space = new NetworkSpace(Guid.NewGuid(), "office");
+        var a = CreateProfile("edge A", "a.internal"); var b = CreateProfile("edge B", "b.internal"); var target = CreateProfile("host", "target.internal");
+        NetworkNode Node(SshProfile h, NetworkNodeRole role) => new(NetworkNodeId.New(), space.Id, h.Name, new(h.Endpoint.Host.Value), h.Id, role);
+        var inventory = new StubNetworkInventoryStore([space], [Node(b, NetworkNodeRole.JumpHost), Node(target, NetworkNodeRole.Target), Node(a, NetworkNodeRole.JumpHost)]);
+        var planner = new ConnectionRoutePlanner(new StubProfileRepository(a, b, target), inventory);
+        var result = await planner.PlanAsync(new(target), CancellationToken.None);
+        Assert.False(result.Succeeded);
+        Assert.True(result.Error!.RouteCandidates!.Select(r => r.JumpHosts.Single().ProfileId).ToHashSet().SetEquals([a.Id, b.Id]));
+        var chosen = await planner.PlanAsync(new(target, PreferredJumpHostProfileId: b.Id), CancellationToken.None);
+        Assert.Equal(b.Id, chosen.Value!.JumpHosts.Single().ProfileId);
+    }
+
+    [Fact]
     public async Task RoutePlannerCreatesJumpHostRouteFromNetworkInventory()
     {
         var space = new NetworkSpace(Guid.NewGuid(), "prod-vpc");

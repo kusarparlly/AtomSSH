@@ -10,7 +10,11 @@ public sealed record PortForwardProfile(
     SshProfileId ProfileId,
     PortForwardKind Kind,
     PortForwardEndpoint Local,
-    PortForwardEndpoint? Remote);
+    PortForwardEndpoint? Remote,
+    PortForwardLifetime Lifetime = PortForwardLifetime.Persistent,
+    bool StartWithApplication = false);
+
+public enum PortForwardLifetime { Persistent, Session }
 
 public sealed record PortForwardEndpoint(string Host, int Port);
 
@@ -19,7 +23,8 @@ public sealed record PortForwardStatus(
     Guid PortForwardProfileId,
     SshProfileId ProfileId,
     PortForwardState State,
-    SshError? LastError = null);
+    SshError? LastError = null,
+    SshSessionInstanceId? SessionId = null, PortForwardProfile? ActiveProfile = null);
 
 public enum PortForwardKind
 {

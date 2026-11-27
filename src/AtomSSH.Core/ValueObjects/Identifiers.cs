@@ -74,6 +74,11 @@ public readonly record struct TransferTaskId
     public static TransferTaskId New() => new(Guid.NewGuid());
 }
 
+public readonly record struct TerminalChannelId(Guid Value)
+{
+    public static TerminalChannelId New() => new(Guid.NewGuid());
+}
+
 public readonly record struct NetworkNodeId
 {
     [JsonConstructor]

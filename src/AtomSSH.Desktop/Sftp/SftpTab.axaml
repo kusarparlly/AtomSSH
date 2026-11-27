@@ -1,0 +1,228 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:atom="https://atomui.net"
+    xmlns:icons="using:AtomUI.Icons.AntDesign"
+    xmlns:ui="using:AtomUI.Desktop.Controls"
+    xmlns:local="using:AtomSSH.Desktop.Sftp"
+    x:CompileBindings="False"
+    x:Class="AtomSSH.Desktop.Sftp.SftpTab">
+  <UserControl.Styles>
+    <Style Selector="ui|ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    </Style>
+    <Style Selector="WrapPanel.fileActions &gt; ui|Button">
+      <Setter Property="Margin" Value="0,0,4,4"/>
+    </Style>
+    <Style Selector="TextBlock.paneTitle">
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Grid.fileHeader">
+      <!-- Match the list border (1), viewport padding (2) and row padding (12). -->
+      <Setter Property="Margin" Value="15,3"/>
+    </Style>
+    <Style Selector="Grid.fileHeader &gt; ui|Button">
+      <Setter Property="ButtonType" Value="Text"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryText}"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="ContentTemplate">
+        <DataTemplate>
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="sortArrow" Margin="3,0,0,0"/>
+            <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+        </DataTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TextBlock.sortArrow">
+      <Setter Property="IsVisible" Value="False"/>
+    </Style>
+    <Style Selector="ui|Button.ascending TextBlock.sortArrow, ui|Button.descending TextBlock.sortArrow">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="ui|Button.ascending TextBlock.sortArrow">
+      <Setter Property="Text" Value="↑"/>
+    </Style>
+    <Style Selector="ui|Button.descending TextBlock.sortArrow">
+      <Setter Property="Text" Value="↓"/>
+    </Style>
+    <Style Selector="ui|Button.ascending">
+      <Setter Property="AutomationProperties.ItemStatus" Value="{DynamicResource SortAscending}"/>
+    </Style>
+    <Style Selector="ui|Button.descending">
+      <Setter Property="AutomationProperties.ItemStatus" Value="{DynamicResource SortDescending}"/>
+    </Style>
+  </UserControl.Styles>
+  <UserControl.Resources>
+    <local:FileSizeDisplay x:Key="FileSizeDisplay"/>
+  </UserControl.Resources>
+  <Grid RowDefinitions="Auto,Auto,*">
+    <Border Padding="12,5" BorderBrush="{DynamicResource PaneOutline}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+        <TextBlock Name="StatusLine" Classes="secondary" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   ui:ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <ui:Button Grid.Column="1" Name="RetryButton" Content="{DynamicResource Reconnect}" Click="Retry" IsVisible="False"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" IsVisible="{Binding #Browser.IsVisible}" IsEnabled="{Binding #Browser.IsEnabled}">
+          <ui:Button Name="UploadButton" ButtonType="Primary" Content="{DynamicResource Upload}" Click="Upload" IsEnabled="False"/>
+          <ui:Button Name="DownloadButton" Content="{DynamicResource Download}" Click="Download" IsEnabled="False"/>
+        </StackPanel>
+        <ui:ComboBox Grid.Column="3" Name="SubmitPolicy" PlaceholderText="{DynamicResource ConflictPolicy}"
+                     AutomationProperties.Name="{DynamicResource ConflictPolicy}"/>
+      </Grid>
+    </Border>
+    <Border Grid.Row="1" x:Name="TrustPanel" IsVisible="False" Padding="12" Background="{DynamicResource PaneBackground}">
+      <StackPanel Spacing="8">
+        <TextBlock x:Name="TrustText" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <ui:Button x:Name="ConfirmTrustButton" Content="{DynamicResource Trust}" Click="ConfirmTrust"/>
+          <ui:Button Content="{DynamicResource Cancel}" Click="CloseTab"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Grid x:Name="Browser" Grid.Row="2" ColumnDefinitions="*,25,*" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto"
+          Margin="12,8" IsVisible="False">
+      <Border Name="PaneDivider" Grid.Column="1" Grid.RowSpan="6" Width="1" HorizontalAlignment="Center"
+              Background="{atom:SharedTokenResource ColorBorder}" IsHitTestVisible="False"/>
+      <DockPanel Grid.Column="0">
+        <ui:Button Name="LocalMore" DockPanel.Dock="Right" Content="⋯" IsVisible="False" ToolTip.Tip="{DynamicResource MoreActions}" Click="ShowFileActions">
+          <ui:Button.ContextMenu>
+            <ui:ContextMenu>
+              <ui:MenuItem Header="{DynamicResource ParentDirectory}" Click="LocalParent"/>
+              <ui:MenuItem Header="{DynamicResource RefreshDirectory}" Click="RefreshLocal"/>
+              <ui:MenuItem Header="{DynamicResource NewFolder}" Click="NewLocalFolder"/>
+            </ui:ContextMenu>
+          </ui:Button.ContextMenu>
+        </ui:Button>
+        <TextBlock Classes="paneTitle" Text="{DynamicResource LocalFiles}"/>
+      </DockPanel>
+      <ui:LineEdit Grid.Row="1" Name="LocalPathInput" Margin="0,6" KeyDown="PathKey"
+                   PlaceholderText="{DynamicResource LocalFiles}" AutomationProperties.Name="{DynamicResource LocalFiles}">
+        <ui:LineEdit.InnerRightContent>
+          <ui:Button Name="LocalPathButton" ButtonType="Text" Padding="0" Width="24" Height="24"
+                     AutomationProperties.Name="{DynamicResource DirectoryLocations}" Click="OpenPathMenu">
+            <icons:DownOutlined Width="11" Height="11"/>
+          </ui:Button>
+        </ui:LineEdit.InnerRightContent>
+        <FlyoutBase.AttachedFlyout>
+          <local:DirectoryMenuFlyout Placement="BottomEdgeAlignedLeft" ShouldUseOverlayPopup="False"/>
+        </FlyoutBase.AttachedFlyout>
+      </ui:LineEdit>
+      <WrapPanel Name="LocalActions" Grid.Row="2" Classes="fileActions">
+        <ui:Button Content="{DynamicResource ParentDirectory}" Click="LocalParent"/>
+        <ui:Button Content="{DynamicResource RefreshDirectory}" Click="RefreshLocal"/>
+        <ui:Button Content="{DynamicResource NewFolder}" Click="NewLocalFolder"/>
+      </WrapPanel>
+      <Grid Grid.Row="3" Name="LocalHeader" Classes="fileHeader" ColumnDefinitions="2*,*,1.4*" ColumnSpacing="6">
+        <ui:Button Tag="{x:Static local:FileSortColumn.Name}" Content="{DynamicResource Name}" Click="SortByColumn"/>
+        <ui:Button Grid.Column="1" Tag="{x:Static local:FileSortColumn.Size}" Content="{DynamicResource FileBytes}" Click="SortByColumn"/>
+        <ui:Button Grid.Column="2" Tag="{x:Static local:FileSortColumn.Modified}" Content="{DynamicResource FileTime}" Click="SortByColumn"/>
+      </Grid>
+      <ui:ListBox Grid.Row="4" x:Name="LocalList" DoubleTapped="LocalActivated" SelectionChanged="SelectionUpdated">
+        <ui:ListBox.ItemTemplate>
+          <DataTemplate>
+            <Grid ColumnDefinitions="2*,*,1.4*" ColumnSpacing="6" Background="Transparent" ContextRequested="LocalMenu">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Grid.Column="1" TextTrimming="CharacterEllipsis" Text="{Binding Converter={StaticResource FileSizeDisplay}}"/>
+              <TextBlock Grid.Column="2" Classes="secondary" TextTrimming="CharacterEllipsis" Text="{Binding LastWriteTime, StringFormat={}{0:g}}"/>
+            </Grid>
+          </DataTemplate>
+        </ui:ListBox.ItemTemplate>
+      </ui:ListBox>
+      <DockPanel Grid.Column="2">
+        <ui:Button Name="RemoteMore" DockPanel.Dock="Right" Content="⋯" IsVisible="False" ToolTip.Tip="{DynamicResource MoreActions}" Click="ShowFileActions">
+          <ui:Button.ContextMenu>
+            <ui:ContextMenu>
+              <ui:MenuItem Header="{DynamicResource ParentDirectory}" Click="RemoteParent"/>
+              <ui:MenuItem Header="{DynamicResource RefreshDirectory}" Click="RefreshRemote"/>
+              <ui:MenuItem Header="{DynamicResource NewFolder}" Click="NewRemoteFolder"/>
+            </ui:ContextMenu>
+          </ui:Button.ContextMenu>
+        </ui:Button>
+        <TextBlock Classes="paneTitle" Text="{DynamicResource RemoteFiles}"/>
+      </DockPanel>
+      <ui:LineEdit Grid.Column="2" Grid.Row="1" Name="RemotePathInput" Margin="0,6" KeyDown="PathKey"
+                   PlaceholderText="{DynamicResource RemoteFiles}" AutomationProperties.Name="{DynamicResource RemoteFiles}">
+        <ui:LineEdit.InnerRightContent>
+          <ui:Button Name="RemotePathButton" ButtonType="Text" Padding="0" Width="24" Height="24"
+                     AutomationProperties.Name="{DynamicResource DirectoryLocations}" Click="OpenPathMenu">
+            <icons:DownOutlined Width="11" Height="11"/>
+          </ui:Button>
+        </ui:LineEdit.InnerRightContent>
+        <FlyoutBase.AttachedFlyout>
+          <local:DirectoryMenuFlyout Placement="BottomEdgeAlignedLeft" ShouldUseOverlayPopup="False"/>
+        </FlyoutBase.AttachedFlyout>
+      </ui:LineEdit>
+      <WrapPanel Name="RemoteActions" Grid.Column="2" Grid.Row="2" Classes="fileActions">
+        <ui:Button Content="{DynamicResource ParentDirectory}" Click="RemoteParent"/>
+        <ui:Button x:Name="RemoteRefreshButton" Content="{DynamicResource RefreshDirectory}" Click="RefreshRemote"/>
+        <ui:Button x:Name="NewRemoteFolderButton" Content="{DynamicResource NewFolder}" Click="NewRemoteFolder"/>
+      </WrapPanel>
+      <Grid Grid.Column="2" Grid.Row="3" Name="RemoteHeader" Classes="fileHeader" ColumnDefinitions="2*,*,1.4*,1.3*" ColumnSpacing="6">
+        <ui:Button Tag="{x:Static local:FileSortColumn.Name}" Content="{DynamicResource Name}" Click="SortByColumn"/>
+        <ui:Button Grid.Column="1" Tag="{x:Static local:FileSortColumn.Size}" Content="{DynamicResource FileBytes}" Click="SortByColumn"/>
+        <ui:Button Grid.Column="2" Tag="{x:Static local:FileSortColumn.Modified}" Content="{DynamicResource FileTime}" Click="SortByColumn"/>
+        <ui:Button Grid.Column="3" Tag="{x:Static local:FileSortColumn.Permissions}" Content="{DynamicResource FileMode}" Click="SortByColumn"/>
+      </Grid>
+      <ui:ListBox Grid.Column="2" Grid.Row="4" x:Name="RemoteList" DoubleTapped="RemoteActivated" SelectionChanged="SelectionUpdated">
+        <ui:ListBox.ItemTemplate>
+          <DataTemplate>
+            <Grid ColumnDefinitions="2*,*,1.4*,1.3*" ColumnSpacing="6" Background="Transparent" ContextRequested="RemoteMenu">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Grid.Column="1" TextTrimming="CharacterEllipsis" Text="{Binding Size, Converter={StaticResource FileSizeDisplay}}"/>
+              <TextBlock Grid.Column="2" Classes="secondary" TextTrimming="CharacterEllipsis" Text="{Binding ModifiedAt, StringFormat={}{0:g}}"/>
+              <TextBlock Grid.Column="3" Classes="secondary" Text="{Binding Permissions}" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+          </DataTemplate>
+        </ui:ListBox.ItemTemplate>
+      </ui:ListBox>
+      <TextBlock Grid.Column="2" Grid.Row="5" x:Name="Capacity" Classes="secondary" Margin="0,4,0,0" TextWrapping="Wrap"/>
+    </Grid>
+    <Border x:Name="CopyPanel" Grid.RowSpan="3" Background="#660F1826" IsVisible="False">
+      <Border HorizontalAlignment="Center"
+          VerticalAlignment="Center"
+          Background="{DynamicResource PaneBackground}"
+          CornerRadius="8"
+          Padding="20"
+          Width="380">
+        <StackPanel x:Name="CopyForm" Spacing="8">
+          <TextBlock FontWeight="Bold" FontSize="18" Text="{DynamicResource CopyOtherHost}"/>
+          <TextBlock x:Name="SourceSummary" TextWrapping="Wrap"/>
+          <TextBlock Text="{DynamicResource TargetHost}"/>
+          <ui:ComboBox x:Name="TargetHost" DisplayMemberBinding="{Binding Name}" SelectionChanged="UpdateCopy"/>
+          <TextBlock Text="{DynamicResource TargetFolder}"/>
+          <ui:LineEdit x:Name="TargetFolder" TextChanged="UpdateCopy"/>
+          <TextBlock Text="{DynamicResource ConflictPolicy}"/>
+          <ui:ComboBox x:Name="CopyPolicy"/>
+          <TextBlock x:Name="TargetSummary" TextWrapping="Wrap"/>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ui:Button x:Name="SendCopy" ButtonType="Primary" Content="{DynamicResource SubmitCopy}" Click="CopyConfirmed"/>
+            <ui:Button Content="{DynamicResource Cancel}" Click="DismissCopy"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+    <Border x:Name="FileActionPanel" Grid.RowSpan="3" Background="#660F1826" IsVisible="False">
+      <Border HorizontalAlignment="Center"
+          VerticalAlignment="Center"
+          Background="{DynamicResource PaneBackground}"
+          CornerRadius="8"
+          Padding="20"
+          Width="380">
+        <StackPanel Spacing="10">
+          <TextBlock x:Name="ActionTitle" FontWeight="SemiBold" FontSize="18"/>
+          <TextBlock x:Name="ActionTarget" TextWrapping="Wrap"/>
+          <ui:LineEdit x:Name="ActionName"/>
+          <TextBlock x:Name="ActionError" TextWrapping="Wrap"/>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ui:Button x:Name="ConfirmActionButton" Content="{DynamicResource ConfirmAction}" Click="ConfirmFileAction"/>
+            <ui:Button Content="{DynamicResource Cancel}" Click="CancelFileAction"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
+</UserControl>

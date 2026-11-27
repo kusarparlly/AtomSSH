@@ -1,4 +1,3 @@
-using System.Text;
 using AtomSSH.Core.Credentials;
 using AtomSSH.Core.Network;
 using AtomSSH.Core.Profiles;
@@ -11,13 +10,13 @@ internal sealed class SshNetConnectionInfoFactory : ISshNetConnectionInfoFactory
 {
     public OperationResult<ConnectionInfo> Create(SshProfile profile, ConnectionRoute route, CredentialLease credentialLease)
     {
-        return Create(profile, route.Target, credentialLease);
+        return Create(profile, route.Target, credentialLease, route.Proxy);
     }
 
     public OperationResult<ConnectionInfo> Create(
         SshProfile profile,
         SshEndpoint endpoint,
-        CredentialLease credentialLease)
+        CredentialLease credentialLease, ProxyProfile? proxy = null, string? proxyPassword = null)
     {
         var authenticationMethod = CreateAuthenticationMethod(profile, credentialLease.Material);
         if (!authenticationMethod.Succeeded || authenticationMethod.Value is null)
@@ -25,16 +24,21 @@ internal sealed class SshNetConnectionInfoFactory : ISshNetConnectionInfoFactory
             return OperationResult<ConnectionInfo>.Failure(authenticationMethod.Error!);
         }
 
-        var connectionInfo = new ConnectionInfo(
+        return OperationResult<ConnectionInfo>.Success(CreateTransport(profile, endpoint, proxy, proxyPassword, authenticationMethod.Value));
+    }
+
+    internal static ConnectionInfo CreateTransport(SshProfile profile, SshEndpoint endpoint, ProxyProfile? proxy,
+        string? proxyPassword, AuthenticationMethod method) => proxy is not null
+            ? new ConnectionInfo(endpoint.Host.Value, endpoint.Port, profile.UserName,
+                proxy.Protocol == ProxyProtocol.Socks5 ? ProxyTypes.Socks5 : ProxyTypes.Http,
+                proxy.Host, proxy.Port, proxy.UserName ?? "", proxyPassword ?? "", method)
+            : new ConnectionInfo(
             endpoint.Host.Value,
             endpoint.Port,
             profile.UserName,
-            authenticationMethod.Value);
+            method);
 
-        return OperationResult<ConnectionInfo>.Success(connectionInfo);
-    }
-
-    private static OperationResult<AuthenticationMethod> CreateAuthenticationMethod(
+    public OperationResult<AuthenticationMethod> CreateAuthenticationMethod(
         SshProfile profile,
         CredentialMaterial material)
     {
@@ -67,10 +71,9 @@ internal sealed class SshNetConnectionInfoFactory : ISshNetConnectionInfoFactory
         return (authMethod, material) switch
         {
             (SshAuthMethod.Password, PasswordCredentialMaterial) => OperationResult.Success(),
-            (SshAuthMethod.PrivateKey, PrivateKeyCredentialMaterial privateKey)
-                when string.IsNullOrEmpty(privateKey.Passphrase) => OperationResult.Success(),
+            (SshAuthMethod.PrivateKey, PrivateKeyCredentialMaterial { Kind: CredentialKind.PrivateKey }) => OperationResult.Success(),
             (SshAuthMethod.PrivateKeyWithPassphrase, PrivateKeyCredentialMaterial privateKey)
-                when !string.IsNullOrEmpty(privateKey.Passphrase) => OperationResult.Success(),
+                when privateKey.Kind == CredentialKind.PrivateKeyWithPassphrase => OperationResult.Success(),
             (SshAuthMethod.KeyboardInteractive, KeyboardInteractiveCredentialMaterial) => OperationResult.Success(),
             (SshAuthMethod.Agent, AgentCredentialMaterial) => OperationResult.Success(),
             _ => OperationResult.Failure(new SshError(
@@ -84,23 +87,10 @@ internal sealed class SshNetConnectionInfoFactory : ISshNetConnectionInfoFactory
         SshProfile profile,
         PrivateKeyCredentialMaterial material)
     {
-        try
-        {
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(material.PrivateKeyPem));
-            var privateKeyFile = string.IsNullOrEmpty(material.Passphrase)
-                ? new PrivateKeyFile(stream)
-                : new PrivateKeyFile(stream, material.Passphrase);
-
-            return OperationResult<AuthenticationMethod>.Success(
-                new PrivateKeyAuthenticationMethod(profile.UserName, privateKeyFile));
-        }
-        catch (Exception exception)
-        {
-            return OperationResult<AuthenticationMethod>.Failure(SshErrorRedactor.Redact(new SshError(
-                SshErrorKind.Authentication,
-                "SSH private key could not be loaded.",
-                exception.Message)));
-        }
+        var key = PrivateKeyInspector.Open(material.PrivateKeyPem, material.Passphrase);
+        return key.Succeeded
+            ? OperationResult<AuthenticationMethod>.Success(new PrivateKeyAuthenticationMethod(profile.UserName, key.Value!))
+            : OperationResult<AuthenticationMethod>.Failure(key.Error!);
     }
 
     private static KeyboardInteractiveAuthenticationMethod CreateKeyboardInteractiveAuthentication(

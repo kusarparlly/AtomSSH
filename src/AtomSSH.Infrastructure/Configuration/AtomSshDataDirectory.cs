@@ -52,7 +52,7 @@ public sealed class AtomSshDataDirectory
 
     public static AtomSshDataDirectory CreateDefault()
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify);
         var root = string.IsNullOrWhiteSpace(appData)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".atomssh")
             : Path.Combine(appData, "AtomSSH");

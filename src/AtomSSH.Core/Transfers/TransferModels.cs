@@ -37,7 +37,18 @@ public sealed record TransferProgress(
     long? TotalBytes,
     double? BytesPerSecond,
     TransferStatus Status,
-    SshError? LastError = null);
+    SshError? LastError = null,
+    string? DeliveredPath = null, bool Hidden = false, int Attempt = 0, bool CommitPending = false, Guid? ExecutionOwner = null);
+
+public interface ITransferExecutionOwner
+{
+    Guid Id { get; }
+    bool IsAlive(Guid owner);
+}
+
+public sealed record TransferDelivery(long Bytes, string Path);
+
+public delegate Task<long> TransferStreamCopy(Stream input, Stream output, long? totalBytes, CancellationToken token);
 
 public enum TransferDirection
 {
@@ -65,5 +76,6 @@ public enum TransferStatus
     Succeeded,
     Failed,
     Cancelled,
-    Interrupted
+    Interrupted,
+    Paused
 }

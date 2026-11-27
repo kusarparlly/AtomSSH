@@ -1,0 +1,120 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="using:AtomUI.Desktop.Controls"
+    xmlns:terminal="using:AtomSSH.Desktop.Terminal"
+    x:Class="AtomSSH.Desktop.Terminal.TerminalTab">
+  <UserControl.Styles>
+    <Style Selector="WrapPanel.sessionTools &gt; ui|Button">
+      <Setter Property="ButtonType" Value="Text"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBlock.sectionTitle">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="TextBlock.fieldLabel">
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryText}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="SelectableTextBlock.fieldValue">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+  </UserControl.Styles>
+  <Grid ColumnDefinitions="*,Auto" Background="{DynamicResource PaneBackground}">
+    <Grid RowDefinitions="Auto,*">
+      <Border Padding="12,4" Background="{DynamicResource PaneBackground}">
+        <WrapPanel Classes="sessionTools">
+          <Border MinHeight="28" Margin="0,0,12,0">
+            <TextBlock Name="ConnectionStatus" VerticalAlignment="Center" Classes="secondary" TextWrapping="Wrap"/>
+          </Border>
+          <ui:Button x:Name="SplitButton" Content="{DynamicResource SplitTerminal}" Click="Split" IsVisible="False"/>
+          <ui:Button x:Name="ClosePaneButton" Content="{DynamicResource ClosePane}" Click="ClosePane" IsVisible="False"/>
+          <ui:Button x:Name="SftpButton" Content="SFTP" ui:ToolTip.Tip="{DynamicResource OpenSeparateSftp}"
+                     AutomationProperties.Name="{DynamicResource OpenSeparateSftp}" Click="OpenSftp" IsVisible="False"/>
+          <ui:Button x:Name="ReconnectButton" Content="{DynamicResource Reconnect}" Click="Retry" IsVisible="False"/>
+        </WrapPanel>
+      </Border>
+      <UniformGrid Grid.Row="1" Name="Panes" Rows="1"/>
+      <Border Grid.Row="1"
+          x:Name="TrustPanel"
+          Background="{DynamicResource PaneBackground}"
+          Padding="24"
+          Margin="16"
+          VerticalAlignment="Top"
+          IsVisible="False">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="TrustHeading" FontWeight="Bold" FontSize="17" TextWrapping="Wrap"/>
+          <TextBlock x:Name="TrustDescription" TextWrapping="Wrap"/>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ui:Button x:Name="ConfirmTrustButton" Content="{DynamicResource Trust}" Click="Confirm"/>
+            <ui:Button Name="CancelTrustButton" Content="{DynamicResource Cancel}" Click="CancelTrust"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <Border Grid.Row="1" Name="ConnectionPrompt" IsVisible="False"
+          Background="{DynamicResource PaneBackground}" Margin="16" VerticalAlignment="Top"/>
+    </Grid>
+    <Border Grid.Column="1" Name="Inspector" Width="248" Background="{DynamicResource PaneBackground}"
+            BorderBrush="{DynamicResource PaneOutline}" BorderThickness="1,0,0,0">
+      <ui:ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="12" Margin="14,10">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="sectionTitle" Text="{DynamicResource Topology}"/>
+            <TextBlock Name="RouteInfo" TextWrapping="Wrap"/>
+          </StackPanel>
+          <Border Height="1" Background="{DynamicResource PaneOutline}"/>
+          <StackPanel Spacing="4">
+            <TextBlock Classes="sectionTitle" Text="{DynamicResource Forwards}"/>
+            <TextBlock Name="ForwardSummary" Classes="secondary" TextWrapping="Wrap"/>
+            <ui:Button Name="RulesButton" Content="{DynamicResource WorkspaceRules}" Click="OpenRules"/>
+          </StackPanel>
+          <Border Height="1" Background="{DynamicResource PaneOutline}"/>
+          <StackPanel Spacing="8">
+            <TextBlock Classes="sectionTitle" Text="{DynamicResource SessionInfo}"/>
+            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="10">
+              <TextBlock Classes="fieldLabel" Text="{DynamicResource ElapsedConnection}"/>
+              <SelectableTextBlock Grid.Column="1" Name="ElapsedValue" Classes="fieldValue"/>
+              <TextBlock Grid.Row="1" Classes="fieldLabel" Text="{DynamicResource TerminalEncoding}"/>
+              <SelectableTextBlock Grid.Row="1" Grid.Column="1" Name="EncodingValue" Classes="fieldValue"/>
+              <TextBlock Grid.Row="2" Classes="fieldLabel" Text="{DynamicResource TerminalFont}"/>
+              <SelectableTextBlock Grid.Row="2" Grid.Column="1" Name="FontValue" Classes="fieldValue"/>
+              <TextBlock Grid.Row="3" Classes="fieldLabel" Text="{DynamicResource FontSize}"/>
+              <SelectableTextBlock Grid.Row="3" Grid.Column="1" Name="SizeValue" Classes="fieldValue"/>
+            </Grid>
+            <ui:Expander Name="ConnectionDetailsPanel" IsVisible="False" Header="{DynamicResource ConnectionDetails}" Expanded="Details">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="fieldLabel" Text="{DynamicResource ServerKeyFingerprint}"/>
+                <SelectableTextBlock Name="FingerprintValue" Classes="fieldValue"/>
+                <TextBlock Classes="fieldLabel" Margin="0,4,0,0" Text="{DynamicResource ConnectionAlgorithms}"/>
+                <SelectableTextBlock Name="EncryptionValue" Classes="fieldValue"/>
+                <TextBlock Classes="fieldLabel" Margin="0,4,0,0" Text="{DynamicResource ExchangeAlgorithm}"/>
+                <SelectableTextBlock Name="ExchangeValue" Classes="fieldValue"/>
+                <Border Height="1" Margin="0,4" Background="{DynamicResource PaneOutline}"/>
+                <TextBlock Classes="sectionTitle" Text="{DynamicResource TerminalOverrides}"/>
+                <ItemsControl Name="ChannelSettingsDetails">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="terminal:TerminalSettingRow">
+                      <Grid ColumnDefinitions="2*,3*" ColumnSpacing="6" Margin="0,4,0,0">
+                        <TextBlock Classes="fieldLabel" Text="{Binding Label}"/>
+                        <StackPanel Grid.Column="1">
+                          <SelectableTextBlock Classes="fieldValue" Text="{Binding Value}"/>
+                          <TextBlock Classes="fieldLabel" FontSize="12" Text="{Binding Source}"/>
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </ui:Expander>
+          </StackPanel>
+          <ui:Button Name="SaveTemporary" IsVisible="False" Content="{DynamicResource SaveAsHost}" Click="SaveTemp"/>
+          <WrapPanel>
+            <ui:Button Margin="0,0,6,4" Content="{DynamicResource Snippets}" Click="ShowSnippets"/>
+            <ui:Button x:Name="DisconnectButton" Content="{DynamicResource Disconnect}" Click="Disconnect"/>
+          </WrapPanel>
+        </StackPanel>
+      </ui:ScrollViewer>
+    </Border>
+  </Grid>
+</UserControl>

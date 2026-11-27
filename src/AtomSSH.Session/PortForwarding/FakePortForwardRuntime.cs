@@ -14,11 +14,20 @@ public sealed class FakePortForwardRuntime : IPortForwardRuntime
     public Task<OperationResult<PortForwardInstanceId>> StartAsync(
         PortForwardProfile profile,
         ConnectionRoute route,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, PortForwardInstanceId? requestedId = null)
     {
-        var instanceId = PortForwardInstanceId.New();
-        _instances[instanceId] = profile;
-        return Task.FromResult(OperationResult<PortForwardInstanceId>.Success(instanceId));
+        return Register(profile, requestedId, cancellationToken);
+    }
+
+    public Task<OperationResult<PortForwardInstanceId>> StartOnSessionAsync(PortForwardProfile profile, SshSessionInstanceId session,
+        CancellationToken token, PortForwardInstanceId? requestedId = null) => Register(profile, requestedId, token);
+
+    private Task<OperationResult<PortForwardInstanceId>> Register(PortForwardProfile profile, PortForwardInstanceId? requestedId, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var id = requestedId ?? PortForwardInstanceId.New();
+        return Task.FromResult(_instances.TryAdd(id, profile) ? OperationResult<PortForwardInstanceId>.Success(id)
+            : OperationResult<PortForwardInstanceId>.Failure(new(SshErrorKind.Internal, "Forwarding instance could not be registered.")));
     }
 
     public Task<OperationResult> StopAsync(PortForwardInstanceId instanceId, CancellationToken cancellationToken)

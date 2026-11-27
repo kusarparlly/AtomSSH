@@ -246,7 +246,7 @@ public sealed class SessionModuleTests
             HostKeyTrustDecision.Trusted)));
 
         var prepare = await verifier.PrepareAsync(endpoint, CancellationToken.None);
-        var result = verifier.Verify(endpoint, "ssh-ed25519", fingerprint);
+        var result = prepare.Value!.Verify("ssh-ed25519", fingerprint);
 
         Assert.True(prepare.Succeeded);
         Assert.True(result.Succeeded);
@@ -259,7 +259,7 @@ public sealed class SessionModuleTests
         var verifier = new SshNetHostKeyVerifier(new StubHostKeyTrustStore(null));
 
         var prepare = await verifier.PrepareAsync(endpoint, CancellationToken.None);
-        var result = verifier.Verify(endpoint, "ssh-ed25519", new HostKeyFingerprint("SHA256", "abc"));
+        var result = prepare.Value!.Verify("ssh-ed25519", new HostKeyFingerprint("SHA256", "abc"));
 
         Assert.True(prepare.Succeeded);
         Assert.False(result.Succeeded);
@@ -281,7 +281,7 @@ public sealed class SessionModuleTests
             HostKeyTrustDecision.Trusted)));
 
         var prepare = await verifier.PrepareAsync(endpoint, CancellationToken.None);
-        var result = verifier.Verify(endpoint, "ssh-ed25519", new HostKeyFingerprint("SHA256", "new"));
+        var result = prepare.Value!.Verify("ssh-ed25519", new HostKeyFingerprint("SHA256", "new"));
 
         Assert.True(prepare.Succeeded);
         Assert.False(result.Succeeded);
@@ -300,6 +300,29 @@ public sealed class SessionModuleTests
             CredentialRef.New(),
             Group: null,
             TerminalProfile: null);
+    }
+
+    [Fact]
+    public async Task ConnectionApprovalRequiresBothTheReviewedRecordAndThePresentedKey()
+    {
+        var endpoint = new SshEndpoint(new HostName("example.internal"), 2222);
+        var now = DateTimeOffset.UtcNow;
+        var approved = new KnownHostEntry(endpoint.Host, endpoint.Port, "ssh-ed25519", new("SHA256", "observed"),
+            now, now, HostKeyTrustDecision.Trusted);
+        var verifier = new SshNetHostKeyVerifier(new StubHostKeyTrustStore(approved));
+        var handshake = (await verifier.PrepareAsync(endpoint, CancellationToken.None, approved)).Value!;
+        Assert.True(handshake.Verify(approved.KeyType, approved.Fingerprint).Succeeded);
+        var changedKey = handshake.Verify(approved.KeyType, new("SHA256", "rotated")).Error!.HostKey!;
+        Assert.Equal(HostKeyComparison.Changed, changedKey.Comparison);
+        Assert.True(changedKey.RequiresPerConnectionConfirmation);
+
+        var replacement = approved with { FirstTrustedAt = now.AddMinutes(1) };
+        verifier = new SshNetHostKeyVerifier(new StubHostKeyTrustStore(replacement));
+        handshake = (await verifier.PrepareAsync(endpoint, CancellationToken.None, approved)).Value!;
+        var changedRecord = handshake.Verify(approved.KeyType, approved.Fingerprint).Error!.HostKey!;
+        Assert.Equal(replacement, changedRecord.Previous);
+        Assert.Equal(HostKeyComparison.Matches, changedRecord.Comparison);
+        Assert.True(changedRecord.TrustRecordChangedDuringReview && changedRecord.RequiresPerConnectionConfirmation);
     }
 
     private sealed class StubCredentialResolver : ICredentialResolver
@@ -345,6 +368,9 @@ public sealed class SessionModuleTests
         {
             return Task.FromResult(OperationResult<KnownHostEntry?>.Success(_entry));
         }
+
+        public Task<OperationResult<KnownHostEntry>> ConfirmAsync(HostKeyObservation observation, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<OperationResult> SaveAsync(KnownHostEntry entry, CancellationToken cancellationToken)
         {

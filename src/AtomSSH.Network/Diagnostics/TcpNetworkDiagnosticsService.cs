@@ -15,36 +15,12 @@ public sealed class TcpNetworkDiagnosticsService : INetworkDiagnosticsService
         ConnectionRoute route,
         CancellationToken cancellationToken)
     {
-        var errors = new List<SshError>();
-
-        if (route.Kind is ConnectionRouteKind.JumpHost or ConnectionRouteKind.ProxyJumpChain)
-        {
-            foreach (var jumpHost in route.JumpHosts)
-            {
-                var jumpResult = await CheckEndpointAsync(
-                    jumpHost.Endpoint,
-                    "SSH jump host is not reachable.",
-                    cancellationToken).ConfigureAwait(false);
-                if (jumpResult is not null)
-                {
-                    errors.Add(jumpResult);
-                }
-            }
-        }
-
-        if (route.Kind == ConnectionRouteKind.Direct)
-        {
-            var targetResult = await CheckEndpointAsync(
-                route.Target,
-                "SSH target is not reachable.",
-                cancellationToken).ConfigureAwait(false);
-            if (targetResult is not null)
-            {
-                errors.Add(targetResult);
-            }
-        }
-
-        return OperationResult<NetworkDiagnosticResult>.Success(new NetworkDiagnosticResult(route, errors));
+        var stage = route.Proxy is not null ? "ProxyEntry" : route.JumpHosts.Count > 0 ? "JumpEntry" : "TargetEndpoint";
+        var endpoint = route.Proxy is { } proxy ? new SshEndpoint(new(proxy.Host), proxy.Port) : route.JumpHosts.FirstOrDefault()?.Endpoint ?? route.Target;
+        var start = Stopwatch.GetTimestamp();
+        var error = await CheckEndpointAsync(endpoint, "TCP endpoint is not reachable.", cancellationToken).ConfigureAwait(false);
+        var sample = new EndpointObservation(stage, endpoint, DateTimeOffset.UtcNow, Stopwatch.GetElapsedTime(start), error);
+        return OperationResult<NetworkDiagnosticResult>.Success(new(route, error is null ? [] : [error], sample));
     }
 
     private static async Task<SshError?> CheckEndpointAsync(
@@ -73,6 +49,7 @@ public sealed class TcpNetworkDiagnosticsService : INetworkDiagnosticsService
                 $"{endpoint.Host.Value}:{endpoint.Port} timed out after {DefaultTimeout.TotalSeconds:0.#}s. {exception.Message}",
                 IsRetryable: true);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
             return new SshError(

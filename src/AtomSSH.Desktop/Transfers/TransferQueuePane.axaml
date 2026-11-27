@@ -1,0 +1,44 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="using:AtomUI.Desktop.Controls"
+    x:CompileBindings="False"
+    x:Class="AtomSSH.Desktop.Transfers.TransferQueuePane">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="4" Margin="12,6">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Classes="heading" Text="{DynamicResource Transfers}"/>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+        <ui:Button x:Name="ToggleAllButton" Content="{DynamicResource PauseAll}" Click="ToggleAll"/>
+        <ui:Button Content="{DynamicResource ClearCompleted}" Click="ClearCompleted"/>
+        <ui:Button Content="{DynamicResource RefreshDirectory}" Click="Refresh"/>
+      </StackPanel>
+    </Grid>
+    <TextBlock x:Name="QueueStatus" Grid.Row="1" Classes="secondary" TextWrapping="Wrap"/>
+    <ui:ListBox x:Name="TaskList" Grid.Row="2" SelectionChanged="Selected">
+      <ui:ListBox.ItemTemplate>
+        <DataTemplate>
+          <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="4" ColumnSpacing="12" Margin="4">
+            <TextBlock Text="{Binding Owner}" FontWeight="SemiBold"/>
+            <TextBlock Grid.Column="1" Text="{Binding State}"/>
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Path}" TextWrapping="Wrap"/>
+          </Grid>
+        </DataTemplate>
+      </ui:ListBox.ItemTemplate>
+    </ui:ListBox>
+    <StackPanel Name="SelectedActions" Grid.Row="3" Spacing="5" IsVisible="False">
+      <StackPanel Name="Verification" IsVisible="False" Spacing="5">
+        <TextBlock Text="{DynamicResource ReviewDelivery}"/>
+        <ui:LineEdit Name="VerifiedPath" PlaceholderText="{DynamicResource DeliveredFile}"/>
+        <WrapPanel>
+          <ui:Button Content="{DynamicResource DeliveryPresent}" Click="ConfirmDelivered"/>
+          <ui:Button Content="{DynamicResource DeliveryMissing}" Click="ConfirmMissing"/>
+        </WrapPanel>
+      </StackPanel>
+      <WrapPanel>
+        <ui:Button x:Name="PauseTask" Content="{DynamicResource PauseTransfer}" Click="ToggleSelected" IsEnabled="False"/>
+        <ui:Button x:Name="CancelTask" Content="{DynamicResource CancelTransfer}" Click="CancelSelected" IsEnabled="False"/>
+        <ui:Button x:Name="RetryTask" Content="{DynamicResource Retry}" Click="RetrySelected" IsEnabled="False"/>
+        <TextBlock x:Name="Detail" VerticalAlignment="Center" TextWrapping="Wrap"/>
+      </WrapPanel>
+    </StackPanel>
+  </Grid>
+</UserControl>

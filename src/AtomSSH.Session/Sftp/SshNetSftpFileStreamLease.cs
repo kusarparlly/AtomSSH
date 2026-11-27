@@ -24,7 +24,12 @@ internal sealed class SshNetSftpFileStreamLease : ISftpFileStreamLease
 
     public async ValueTask DisposeAsync()
     {
-        await Stream.DisposeAsync().ConfigureAwait(false);
-        _connection.Dispose();
+        try { await Stream.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception ex) { ReportCleanup(ex); }
+        try { _connection.Dispose(); }
+        catch (Exception ex) { ReportCleanup(ex); }
     }
+
+    internal static void ReportCleanup(Exception ex) =>
+        System.Diagnostics.Trace.TraceWarning("SFTP resource cleanup failed ({0}).", ex.GetType().Name);
 }

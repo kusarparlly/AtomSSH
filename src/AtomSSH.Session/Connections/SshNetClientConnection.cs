@@ -14,19 +14,23 @@ internal sealed class SshNetClientConnection<TClient> : IDisposable
     }
 
     public TClient Client { get; }
+    public string? Fingerprint { get; init; }
 
     public void Dispose()
     {
-        if (Client.IsConnected)
+        List<Exception>? errors = null;
+        try
         {
-            Client.Disconnect();
+            Client.Dispose();
         }
-
-        Client.Dispose();
+        catch (Exception exception) { (errors ??= []).Add(exception); }
 
         for (var index = _ownedResources.Count - 1; index >= 0; index--)
         {
-            _ownedResources[index].Dispose();
+            try { _ownedResources[index].Dispose(); }
+            catch (Exception exception) { (errors ??= []).Add(exception); }
         }
+        if (errors is not null)
+            throw new AggregateException("SSH connection cleanup failed.", errors);
     }
 }

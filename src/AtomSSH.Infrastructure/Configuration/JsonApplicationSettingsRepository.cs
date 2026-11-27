@@ -14,13 +14,17 @@ public sealed class JsonApplicationSettingsRepository : IApplicationSettingsRepo
         _store = new JsonFileStore<ApplicationSettings>(directory.SettingsFile);
     }
 
-    public Task<OperationResult<ApplicationSettings>> GetAsync(CancellationToken cancellationToken)
+    public async Task<OperationResult<ApplicationSettings>> GetAsync(CancellationToken cancellationToken)
     {
-        return _store.ReadAsync(new ApplicationSettings("System", "utf-8", null), cancellationToken);
+        var result = await _store.ReadAsync(new ApplicationSettings("System", null, null), cancellationToken).ConfigureAwait(false);
+        if (!result.Succeeded) return result;
+        var valid = SettingsValidation.Validate(result.Value!);
+        return valid.Succeeded ? result : OperationResult<ApplicationSettings>.Failure(valid.Error!);
     }
 
     public Task<OperationResult> SaveAsync(ApplicationSettings settings, CancellationToken cancellationToken)
     {
-        return _store.WriteAsync(settings, cancellationToken);
+        var valid = SettingsValidation.Validate(settings);
+        return valid.Succeeded ? _store.WriteAsync(settings, cancellationToken) : Task.FromResult(valid);
     }
 }
